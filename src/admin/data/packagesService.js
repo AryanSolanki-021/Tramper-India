@@ -1,0 +1,214 @@
+import { supabase } from '../../lib/supabase'
+
+const PACKAGE_COLUMNS = [
+  'id',
+  'destination_id',
+  'name',
+  'slug',
+  'description',
+  'short_description',
+  'category',
+  'price',
+  'price_basis',
+  'duration_days',
+  'duration_nights',
+  'inclusions',
+  'exclusions',
+  'notes',
+  'pricing_terms',
+  'cover_image_url',
+  'gallery_image_urls',
+  'status',
+  'is_featured',
+  'created_at',
+  'updated_at',
+  'destination:destinations(name,is_published,cover_image_url)',
+].join(', ')
+
+export function slugifyPackage(value) {
+  return String(value || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim()
+    .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
+}
+
+export async function fetchPackages() {
+  const { data, error } = await supabase
+    .from('packages')
+    .select(PACKAGE_COLUMNS)
+    .order('created_at', { ascending: false })
+
+  if (error) throw error
+  if (!data.length) return data
+
+  const { data: imageRows, error: imageError } = await supabase
+    .from('package_images')
+    .select('package_id, cloudinary_public_id, secure_url, alt_text, image_type, sort_order')
+    .in('package_id', data.map((item) => item.id))
+    .order('sort_order', { ascending: true })
+
+  if (imageError) throw imageError
+  const imagesByPackage = new Map()
+  for (const image of imageRows) {
+    const images = imagesByPackage.get(image.package_id) || []
+    images.push(image)
+    imagesByPackage.set(image.package_id, images)
+  }
+
+  return data.map((item) => {
+    const images = imagesByPackage.get(item.id) || []
+    if (!images.length) return item
+    const cover = images.find((image) => image.image_type === 'cover')
+    const galleryEntries = images
+      .filter((image) => image.image_type === 'gallery')
+      .map((image) => ({ secure_url: image.secure_url, sort_order: image.sort_order }))
+    const galleryUrlSet = new Set(galleryEntries.map((image) => image.secure_url))
+    for (const [sort_order, secure_url] of (item.gallery_image_urls || []).entries()) {
+      if (!galleryUrlSet.has(secure_url)) galleryEntries.push({ secure_url, sort_order })
+    }
+    galleryEntries.sort((left, right) => left.sort_order - right.sort_order)
+    return {
+      ...item,
+      cover_image_url: cover?.secure_url || item.cover_image_url || null,
+      gallery_image_urls: galleryEntries.map((image) => image.secure_url),
+    }
+  })
+}
+
+export async function fetchPackageWithItinerary(id) {
+  const [packageResult, itineraryResult, imageResult] = await Promise.all([
+    supabase.from('packages').select(PACKAGE_COLUMNS).eq('id', id).single(),
+    supabase.from('itinerary_days')
+      .select('id, package_id, day_number, title, description, overnight_location')
+      .eq('package_id', id)
+      .order('day_number', { ascending: true }),
+    supabase.from('package_images')
+      .select('package_id, cloudinary_public_id, secure_url, alt_text, image_type, sort_order')
+      .eq('package_id', id)
+      .order('sort_order', { ascending: true }),
+  ])
+
+  if (packageResult.error) throw packageResult.error
+  if (itineraryResult.error) throw itineraryResult.error
+  if (imageResult.error) throw imageResult.error
+
+  const images = imageResult.data || []
+  const coverImage = images.find((image) => image.image_type === 'cover') || (
+    packageResult.data.cover_image_url
+      ? {
+          cloudinary_public_id: null,
+          secure_url: packageResult.data.cover_image_url,
+          alt_text: `${packageResult.data.name} cover`,
+          image_type: 'cover',
+          legacy: true,
+        }
+      : null
+  )
+  const persistedGallery = images.filter((image) => image.image_type === 'gallery')
+  const persistedUrls = new Set(images.map((image) => image.secure_url))
+  const legacyGallery = (packageResult.data.gallery_image_urls || [])
+    .filter((secure_url) => !persistedUrls.has(secure_url))
+    .map((secure_url, sort_order) => ({
+        cloudinary_public_id: null,
+        secure_url,
+        alt_text: `${packageResult.data.name} gallery image ${sort_order + 1}`,
+        image_type: 'gallery',
+        sort_order,
+        legacy: true,
+      }))
+  const galleryImages = [...persistedGallery, ...legacyGallery]
+    .sort((left, right) => left.sort_order - right.sort_order)
+
+  return { package: packageResult.data, itinerary: itineraryResult.data, images, coverImage, galleryImages }
+}
+
+export async function savePackageWithItinerary(packageId, input, itinerary) {
+  const slug = slugifyPackage(input.slug)
+  if (!input.name?.trim()) throw new Error('Package name is required.')
+  if (!input.destination_id) throw new Error('Select a valid destination.')
+  if (!slug) throw new Error('Package slug is required.')
+  if (!Array.isArray(itinerary)) throw new Error('Package itinerary must be a list of days.')
+
+  const price = input.price === '' || input.price === null || input.price === undefined ? null : Number(input.price)
+  const durationDays = input.duration_days === '' || input.duration_days === null || input.duration_days === undefined
+    ? null
+    : Number(input.duration_days)
+  const durationNights = input.duration_nights === '' || input.duration_nights === null || input.duration_nights === undefined
+    ? null
+    : Number(input.duration_nights)
+  if (price !== null && (!Number.isFinite(price) || price < 0)) throw new Error('Enter a non-negative package price.')
+  if (!Number.isInteger(durationDays) || durationDays < 1) throw new Error('Package duration must be at least one day.')
+  if (durationNights !== null && (!Number.isInteger(durationNights) || durationNights < 0)) {
+    throw new Error('Package duration in nights must be a non-negative whole number.')
+  }
+  if (!['draft', 'published', 'archived'].includes(input.status || 'draft')) {
+    throw new Error('Select a valid package status.')
+  }
+
+  const packagePayload = {
+    p_package_id: packageId || null,
+    p_destination_id: input.destination_id,
+    p_name: input.name.trim(),
+    p_slug: slug,
+    p_description: input.detailed_description?.trim() || null,
+    p_short_description: input.short_description?.trim() || null,
+    p_category: input.category?.trim() || null,
+    p_price: price,
+    p_price_basis: input.price_basis?.trim() || null,
+    p_duration_days: durationDays,
+    p_duration_nights: durationNights,
+    p_inclusions: input.inclusions || [],
+    p_exclusions: input.exclusions || [],
+    p_status: input.status || 'draft',
+    p_is_featured: input.is_featured === true,
+    p_cover_image_url: input.cover_image_url?.trim() || null,
+    p_gallery_image_urls: input.gallery_image_urls || [],
+    p_notes: input.notes || [],
+    p_pricing_terms: input.pricing_terms?.trim() || null,
+    p_itinerary: itinerary.map((day, index) => ({
+      day_number: index + 1,
+      title: day.title,
+      description: day.description,
+      overnight_location: day.overnight_location || null,
+    })),
+  }
+
+  const { data, error } = await supabase.rpc('save_admin_package_with_itinerary', packagePayload)
+  if (error) throw error
+  if (!data?.package?.id) throw new Error('Supabase did not return the saved package record.')
+  return data
+}
+
+export async function setPackageStatus(id, status) {
+  if (!['draft', 'published', 'archived'].includes(status)) {
+    throw new Error('Select a valid package status.')
+  }
+
+  const { data, error } = await supabase
+    .from('packages')
+    .update({ status, updated_at: new Date().toISOString() })
+    .eq('id', id)
+    .select(PACKAGE_COLUMNS)
+    .single()
+
+  if (error) throw error
+  return data
+}
+
+export function packageErrorMessage(error) {
+  if (error?.code === '23505' && (
+    error.constraint === 'itinerary_days_package_day_number_uidx'
+    || /itinerary day numbers/i.test(error.message || '')
+  )) {
+    return 'Itinerary day numbers must be unique within a package.'
+  }
+  if (error?.code === '23505') return 'A package with this slug already exists. Choose a different slug.'
+  if (error?.code === '42501' || /permission denied|not authorized/i.test(error?.message || '')) {
+    return `Supabase permission error: ${error.message}`
+  }
+  if (error?.code === 'PGRST202') {
+    return 'Package saving is not configured yet. Apply the package-management SQL migration, then try again.'
+  }
+  if (['PGRST205', '42P01'].includes(error?.code) && /package_images/i.test(error?.message || '')) {
+    return 'The package_images table is unavailable. Confirm the table and its expected columns are present in Supabase.'
+  }
+  return error?.message || 'The package request failed. Please try again.'
+}

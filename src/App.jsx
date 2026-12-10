@@ -1,0 +1,1248 @@
+import { useEffect, useRef, useState } from 'react'
+import {
+  ArrowRight,
+  ChevronLeft,
+  ChevronRight,
+  ChevronDown,
+  Compass,
+  CirclePlay,
+  HeartHandshake,
+  Mail,
+  MapPin,
+  MessageCircle,
+  Menu,
+  Pause,
+  Phone,
+  Play,
+  Search,
+  Share2,
+  ShieldCheck,
+  Sparkles,
+  Star,
+  X,
+} from 'lucide-react'
+import gsap from 'gsap'
+import { ScrollTrigger } from 'gsap/ScrollTrigger'
+import { useGSAP } from '@gsap/react'
+import { Swiper, SwiperSlide } from 'swiper/react'
+import { Keyboard, Navigation, Pagination, A11y } from 'swiper/modules'
+import 'swiper/css'
+import 'swiper/css/navigation'
+import 'swiper/css/pagination'
+import {
+  BrowserRouter,
+  Link,
+  NavLink,
+  Route,
+  Routes,
+  useNavigate,
+  useParams,
+  useSearchParams,
+} from 'react-router-dom'
+import { company, navItems } from './data/company'
+import { destinations as destinationImageFallbacks } from './data/destinations'
+import { packages as packageImageFallbacks } from './data/packages'
+import { testimonials } from './data/testimonials'
+import horizontalLogo from './assets/tramper-logo-horizontal.png'
+import AdminApp from './admin/AdminApp'
+import {
+  getDestinationBySlug,
+  getFeaturedPackages,
+  getPackageBySlug,
+  getPackagesByDestination,
+  getPublishedDestinations,
+  getPublishedPackages,
+  searchPublicTravel,
+} from './services/publicTravelService'
+import {
+  DEFAULT_HERO_IMAGE_URL,
+  defaultHeroMedia,
+  fetchPublishedHeroMedia,
+} from './services/heroMediaService'
+import {
+  buildTelephoneHref,
+  buildWhatsAppUrl,
+  isSafeHttpsUrl,
+} from './services/companySettingsService'
+import { usePublicCompanySettings } from './hooks/usePublicCompanySettings'
+import { usePublicGalleryImages } from './hooks/usePublicGalleryImages'
+import { PublicCompanySettingsProvider } from './providers/PublicCompanySettingsProvider'
+import './App.css'
+
+gsap.registerPlugin(ScrollTrigger)
+
+const currentYear = new Date().getFullYear()
+
+function Logo() {
+  return (
+    <Link className="logo" to="/" aria-label="TRAMPER India home">
+      <img className="logo-image" src="/assets/tramper-logo.png" alt="TRAMPER India — Go Somewhere New" />
+    </Link>
+  )
+}
+
+function NavbarLogo() {
+  return (
+    <Link
+      className="navbar-logo"
+      to="/"
+      aria-label="TRAMPER India — Go Somewhere New"
+    >
+      <img className="navbar-logo-image" src={horizontalLogo} alt="TRAMPER India — Go Somewhere New" />
+    </Link>
+  )
+}
+
+function Header() {
+  const { settings } = usePublicCompanySettings()
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [searchOpen, setSearchOpen] = useState(false)
+  const [query, setQuery] = useState('')
+  const [searchResult, setSearchResult] = useState({ query: '', items: [], loading: false, error: '' })
+  const [scrolled, setScrolled] = useState(false)
+  const menuButtonRef = useRef(null)
+  const searchButtonRef = useRef(null)
+  const navigate = useNavigate()
+
+  useEffect(() => {
+    const updateHeader = () => setScrolled(window.scrollY > 24)
+    updateHeader()
+    window.addEventListener('scroll', updateHeader, { passive: true })
+    return () => window.removeEventListener('scroll', updateHeader)
+  }, [])
+
+  useEffect(() => {
+    let active = true
+    const normalizedQuery = query.trim()
+    if (!normalizedQuery) return () => { active = false }
+
+    const timer = window.setTimeout(async () => {
+      setSearchResult({ query: normalizedQuery, items: [], loading: true, error: '' })
+      try {
+        const results = await searchPublicTravel(normalizedQuery)
+        if (active) setSearchResult({ query: normalizedQuery, items: results, loading: false, error: '' })
+      } catch {
+        if (active) setSearchResult({
+          query: normalizedQuery,
+          items: [],
+          loading: false,
+          error: 'Search is temporarily unavailable.',
+        })
+      }
+    }, 180)
+
+    return () => {
+      active = false
+      window.clearTimeout(timer)
+    }
+  }, [query])
+
+  useEffect(() => {
+    if (!menuOpen && !searchOpen) return undefined
+    function closeOnEscape(event) {
+      if (event.key !== 'Escape') return
+      setMenuOpen(false)
+      setSearchOpen(false)
+      if (menuOpen) menuButtonRef.current?.focus()
+      else searchButtonRef.current?.focus()
+    }
+    window.addEventListener('keydown', closeOnEscape)
+    return () => window.removeEventListener('keydown', closeOnEscape)
+  }, [menuOpen, searchOpen])
+
+  const normalizedSearch = query.trim()
+  const currentSearch = searchResult.query === normalizedSearch
+  const suggestions = currentSearch ? searchResult.items : []
+  const searchLoading = Boolean(normalizedSearch) && (!currentSearch || searchResult.loading)
+  const searchError = currentSearch ? searchResult.error : ''
+  const whatsappUrl = buildWhatsAppUrl(settings.whatsappNumber)
+
+  function submitSearch(event) {
+    event.preventDefault()
+    navigate(`/packages${query.trim() ? `?search=${encodeURIComponent(query.trim())}` : ''}`)
+    setMenuOpen(false)
+    setSearchOpen(false)
+  }
+
+  return (
+    <header className={scrolled ? 'site-header is-scrolled' : 'site-header'}>
+      <div className="header-inner container">
+        <NavbarLogo />
+        <nav id="public-main-nav" className={menuOpen ? 'main-nav is-open' : 'main-nav'} aria-label="Main navigation">
+          {navItems.map((item) => (
+            <NavLink
+              key={item.href}
+              to={item.href}
+              end={item.href === '/'}
+              onClick={() => setMenuOpen(false)}
+            >
+              {item.label}
+            </NavLink>
+          ))}
+          <Link className="mobile-enquire" to="/contact" onClick={() => setMenuOpen(false)}>
+            Enquire now
+          </Link>
+        </nav>
+        <div className="header-actions">
+          <div id="public-search" className={searchOpen ? 'search-wrap is-open' : 'search-wrap'}>
+            <form onSubmit={submitSearch} role="search">
+              <Search size={17} aria-hidden="true" />
+              <input
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder="Search journeys"
+                aria-label="Search destinations and packages"
+              />
+            </form>
+            {query.trim() && searchLoading && (
+              <div className="search-suggestions search-empty" role="status">Searching published journeys…</div>
+            )}
+            {query.trim() && searchError && (
+              <div className="search-suggestions search-empty" role="alert">{searchError}</div>
+            )}
+            {!searchLoading && !searchError && suggestions.length > 0 && (
+              <div className="search-suggestions">
+                {suggestions.map((item) => (
+                  <Link key={`${item.type}-${item.id}`} to={item.href} onClick={() => { setSearchOpen(false); setQuery('') }}>
+                    <span>{item.name}</span>
+                    <small>{item.detail}</small>
+                  </Link>
+                ))}
+              </div>
+            )}
+            {query.trim() && !searchLoading && !searchError && suggestions.length === 0 && (
+              <div className="search-suggestions search-empty" role="status">
+                No matching journeys found
+              </div>
+            )}
+          </div>
+          <button
+            ref={searchButtonRef}
+            className="icon-button mobile-search"
+            type="button"
+            aria-expanded={searchOpen}
+            aria-controls="public-search"
+            aria-label={searchOpen ? 'Close search' : 'Open search'}
+            onClick={() => {
+              setMenuOpen(false)
+              setSearchOpen((value) => !value)
+            }}
+          >
+            <Search size={20} />
+          </button>
+          {whatsappUrl && <a className="icon-button whatsapp-button" href={whatsappUrl} target="_blank" rel="noopener noreferrer" aria-label="WhatsApp TRAMPER"><MessageCircle size={19} /></a>}
+          <Link className="button button-small header-cta" to="/contact">Enquire now <ArrowRight size={16} /></Link>
+          <button
+            ref={menuButtonRef}
+            className="icon-button menu-button"
+            type="button"
+            aria-expanded={menuOpen}
+            aria-controls="public-main-nav"
+            aria-label={menuOpen ? 'Close menu' : 'Open menu'}
+            onClick={() => {
+              setSearchOpen(false)
+              setMenuOpen((value) => !value)
+            }}
+          >
+            {menuOpen ? <X size={23} /> : <Menu size={23} />}
+          </button>
+        </div>
+      </div>
+    </header>
+  )
+}
+
+function SectionHeading({ eyebrow, title, copy }) {
+  return (
+    <div className="section-heading">
+      {eyebrow && <span className="eyebrow">{eyebrow}</span>}
+      <h2>{title}</h2>
+      {copy && <p>{copy}</p>}
+    </div>
+  )
+}
+
+function Hero() {
+  const heroRef = useRef(null)
+  const videoRef = useRef(null)
+  const [heroMedia, setHeroMedia] = useState(defaultHeroMedia)
+  const [displayPreferences, setDisplayPreferences] = useState(() => ({
+    isMobile: window.matchMedia('(max-width: 680px)').matches,
+    reducedMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+  }))
+  const [failedVideoUrl, setFailedVideoUrl] = useState(null)
+
+  useEffect(() => {
+    let active = true
+    fetchPublishedHeroMedia()
+      .then((media) => {
+        if (active && media) setHeroMedia(media)
+      })
+      .catch((error) => console.error('Unable to load published hero media.', error))
+    return () => { active = false }
+  }, [])
+
+  useEffect(() => {
+    const mobileQuery = window.matchMedia('(max-width: 680px)')
+    const reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)')
+    const updatePreferences = () => setDisplayPreferences({
+      isMobile: mobileQuery.matches,
+      reducedMotion: reducedMotionQuery.matches,
+    })
+    mobileQuery.addEventListener('change', updatePreferences)
+    reducedMotionQuery.addEventListener('change', updatePreferences)
+    return () => {
+      mobileQuery.removeEventListener('change', updatePreferences)
+      reducedMotionQuery.removeEventListener('change', updatePreferences)
+    }
+  }, [])
+
+  const hasPublishedVideo = heroMedia.is_published === true
+    && heroMedia.media_type === 'video'
+    && Boolean(heroMedia.video_secure_url)
+  const mobileVideoAllowed = !displayPreferences.isMobile || heroMedia.mobile_video_enabled === true
+  const shouldPlayVideo = hasPublishedVideo
+    && mobileVideoAllowed
+    && !displayPreferences.reducedMotion
+    && failedVideoUrl !== heroMedia.video_secure_url
+
+  useEffect(() => {
+    const video = videoRef.current
+    if (!video) return
+    if (!shouldPlayVideo) {
+      video.pause()
+      return
+    }
+    const playback = video.play()
+    if (playback) playback.catch(() => setFailedVideoUrl(heroMedia.video_secure_url))
+  }, [shouldPlayVideo, heroMedia.video_secure_url])
+
+  useGSAP(() => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const tl = gsap.timeline({ defaults: { ease: 'power3.out' } })
+    tl.from('.hero .eyebrow', { y: 18, opacity: 0, duration: 0.55 })
+      .from('.hero h1', { y: 36, opacity: 0, duration: 0.75 }, '-=0.28')
+      .from('.hero-content p', { y: 20, opacity: 0, duration: 0.55 }, '-=0.38')
+      .from('.hero-actions', { y: 16, opacity: 0, duration: 0.55 }, '-=0.34')
+      .from('.hero-scroll', { opacity: 0, duration: 0.5 }, '-=0.15')
+
+    gsap.to('.hero-poster, .hero-video', {
+      yPercent: 8,
+      scale: 1.04,
+      ease: 'none',
+      scrollTrigger: { trigger: heroRef.current, start: 'top top', end: 'bottom top', scrub: true },
+    })
+  }, { scope: heroRef })
+
+  return (
+    <section className="hero" ref={heroRef}>
+      <img className="hero-poster" src={heroMedia.poster_secure_url || DEFAULT_HERO_IMAGE_URL} alt="" />
+      {hasPublishedVideo && <video
+        ref={videoRef}
+        className={shouldPlayVideo ? 'hero-video' : 'hero-video is-paused'}
+        src={heroMedia.video_secure_url}
+        autoPlay={shouldPlayVideo}
+        muted
+        loop
+        playsInline
+        preload={shouldPlayVideo ? 'auto' : 'none'}
+        poster={heroMedia.poster_secure_url || DEFAULT_HERO_IMAGE_URL}
+        aria-hidden="true"
+        onError={() => setFailedVideoUrl(heroMedia.video_secure_url)}
+      />}
+      <div className="hero-overlay" />
+      <div className="hero-content container">
+        <span className="eyebrow light">TRAMPER INDIA / CURATED JOURNEYS</span>
+        <h1><span>Go</span> <span>Somewhere</span><br /><em>New.</em></h1>
+        <p>Discover extraordinary destinations, unforgettable journeys and adventures worth remembering.</p>
+        <div className="hero-actions">
+          <Link className="button" to="/packages">Explore packages <ArrowRight size={17} /></Link>
+          <Link className="button button-outline-light" to="/about">About TRAMPER <ArrowRight size={17} /></Link>
+        </div>
+      </div>
+      <div className="hero-scroll"><span>Scroll to explore</span><ChevronDown size={18} /></div>
+    </section>
+  )
+}
+
+function PackageCard({ item }) {
+  const image = packageImageSource(item)
+  return (
+    <article className="package-card">
+      <div className={image ? 'card-image' : 'card-image card-image-empty'}>{image ? <img src={image} alt={`${item.name} in ${item.destination}`} loading="lazy" /> : <Compass size={30} aria-hidden="true" />}{item.category && <span>{item.category}</span>}</div>
+      <div className="card-body">
+        <div className="card-meta"><span>{item.destination}</span><span>{item.durationDays ?? '—'} days / {item.durationNights ?? '—'} nights</span></div>
+        <h3>{item.name}</h3>
+        <div className="card-footer"><strong>From {item.startingPrice}</strong><Link to={`/packages/${item.slug}`} aria-label={`View ${item.name} details`}>View details <ArrowRight size={15} /></Link></div>
+      </div>
+    </article>
+  )
+}
+
+function packageImageSource(item) {
+  return item.image || packageImageFallbacks.find((placeholder) => placeholder.slug === item.slug)?.image || null
+}
+
+function FeaturedPackages() {
+  const [featured, setFeatured] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [attempt, setAttempt] = useState(0)
+  const sectionRef = useRef(null)
+
+  useEffect(() => {
+    let active = true
+    getFeaturedPackages()
+      .then((items) => {
+        if (active) setFeatured(items)
+      })
+      .catch(() => {
+        if (active) {
+          setFeatured([])
+          setError('Featured journeys could not be loaded. Please try again.')
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+    return () => { active = false }
+  }, [attempt])
+
+  function retry() {
+    setLoading(true)
+    setError('')
+    setAttempt((value) => value + 1)
+  }
+
+  useGSAP(() => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const heading = sectionRef.current.querySelector('.section-heading')
+    if (!heading) return
+    gsap.from(heading, {
+      y: 24, opacity: 0, duration: 0.7,
+      scrollTrigger: { trigger: sectionRef.current, start: 'top 82%', once: true },
+    })
+    const slides = sectionRef.current.querySelectorAll('.swiper-slide')
+    if (slides.length) {
+      gsap.from(slides, {
+        y: 30, opacity: 0, duration: 0.65, stagger: 0.12,
+        scrollTrigger: { trigger: sectionRef.current, start: 'top 76%', once: true },
+      })
+    }
+  }, { scope: sectionRef, dependencies: [featured], revertOnUpdate: true })
+
+  return (
+    <section className="section section-cream featured-section" ref={sectionRef}>
+      <div className="container">
+        <SectionHeading eyebrow="THE TRAMPER EDIT" title={<>Explore Our <em>Travel Packages</em></>} copy="Discover thoughtfully selected journeys across India's most memorable landscapes." />
+        {loading ? <p className="empty-content" role="status">Loading featured journeys…</p>
+          : error ? <div className="empty-content" role="alert">{error} <button type="button" className="text-link" onClick={retry}>Retry</button></div>
+            : featured.length > 0 ? (
+          <>
+            <Swiper
+              className="package-swiper"
+              modules={[Navigation, Pagination, A11y, Keyboard]}
+              spaceBetween={18}
+              slidesPerView={1.08}
+              navigation={{ nextEl: '.package-next', prevEl: '.package-prev' }}
+              pagination={{ clickable: true, el: '.package-pagination' }}
+              keyboard={{ enabled: true }}
+              breakpoints={{ 681: { slidesPerView: 2 }, 1024: { slidesPerView: 3.25 }, 1280: { slidesPerView: 3.75 } }}
+              a11y={{ enabled: true }}
+            >
+              {featured.map((item) => <SwiperSlide key={item.id}><PackageCard item={item} /></SwiperSlide>)}
+            </Swiper>
+            <div className="carousel-controls package-controls">
+              <div className="package-pagination" />
+              {featured.length > 1 && <div className="carousel-arrows"><button className="carousel-arrow package-prev" aria-label="Previous featured packages"><ChevronLeft size={18} /></button><button className="carousel-arrow package-next" aria-label="Next featured packages"><ChevronRight size={18} /></button></div>}
+            </div>
+          </>
+        ) : <p className="empty-content" role="status">No featured journeys are currently published.</p>}
+        <div className="section-link"><Link className="text-link" to="/packages">View all packages <ArrowRight size={17} /></Link></div>
+      </div>
+    </section>
+  )
+}
+
+const benefits = [
+  [Compass, 'Handpicked destinations', 'Thoughtful routes that lead beyond the obvious.'],
+  [Sparkles, 'Personalised itineraries', 'Journeys shaped around the way you want to travel.'],
+  [ShieldCheck, 'Travel assistance', 'A considered helping hand, whenever you need it.'],
+  [HeartHandshake, 'Memorable experiences', 'The little details that stay with you long after.'],
+]
+
+function Benefits() {
+  const sectionRef = useRef(null)
+  useGSAP(() => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    gsap.from(sectionRef.current.querySelector('.section-heading'), {
+      y: 24, opacity: 0, duration: 0.7,
+      scrollTrigger: { trigger: sectionRef.current, start: 'top 82%', once: true },
+    })
+    gsap.from(sectionRef.current.querySelectorAll('.benefit-card'), {
+      y: 28, opacity: 0, duration: 0.65, stagger: 0.12,
+      scrollTrigger: { trigger: sectionRef.current, start: 'top 72%', once: true },
+    })
+  }, { scope: sectionRef })
+
+  return <section className="section benefits-section" ref={sectionRef}><div className="container"><SectionHeading eyebrow="WHY TRAMPER" title={<>Why Travel With <em>TRAMPER?</em></>} copy="Thoughtful journeys, personal assistance and experiences worth remembering." /><div className="benefit-grid">{benefits.map(([Icon, title, copy]) => <article className="benefit-card" key={title}><span className="benefit-icon"><Icon size={25} strokeWidth={1.7} /></span><h3>{title}</h3><p>{copy}</p></article>)}</div></div></section>
+}
+
+function DestinationCard({ item, explore = false }) {
+  const fallback = destinationImageFallbacks.find((destination) => (
+    destinationNameToSlug(destination.name) === item.slug
+    || destination.name.toLocaleLowerCase() === item.name.toLocaleLowerCase()
+  ))
+  const image = item.image || fallback?.image
+  const region = item.region || fallback?.region
+  const tagline = item.tagline || item.description || fallback?.tagline
+
+  return (
+    <Link
+      className={image ? 'destination-card' : 'destination-card destination-card-empty'}
+      to={`/destinations/${item.slug || destinationNameToSlug(item.name)}`}
+    >
+      {image && <img src={image} alt={item.name} loading="lazy" />}
+      <div>
+        {region && <span>{region}</span>}
+        <h3>{item.name}</h3>
+        {tagline && <p>{tagline}</p>}
+        {explore && <small>Explore destination <ArrowRight size={14} /></small>}
+      </div>
+    </Link>
+  )
+}
+
+function Destinations() {
+  const [items, setItems] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [attempt, setAttempt] = useState(0)
+  const sectionRef = useRef(null)
+  const trackRef = useRef(null)
+
+  useEffect(() => {
+    let active = true
+    getPublishedDestinations()
+      .then((destinations) => {
+        if (active) setItems(destinations)
+      })
+      .catch(() => {
+        if (active) {
+          setItems([])
+          setError('Destinations could not be loaded. Please try again.')
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+    return () => { active = false }
+  }, [attempt])
+
+  function retry() {
+    setLoading(true)
+    setError('')
+    setAttempt((value) => value + 1)
+  }
+
+  useGSAP(() => {
+    const track = trackRef.current
+    const section = sectionRef.current
+    if (!track || !section || !items.length) return
+
+    let tween
+    let frame = 0
+    let resizeObserver
+    const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)')
+    const mobileBreakpoint = window.matchMedia('(max-width: 1024px)')
+
+    const clearTween = () => {
+      tween?.scrollTrigger?.kill()
+      tween?.kill()
+      tween = null
+      ScrollTrigger.getById('destination-pin')?.kill()
+    }
+
+    const build = () => {
+      clearTween()
+      if (motionPreference.matches || mobileBreakpoint.matches) {
+        ScrollTrigger.refresh()
+        return
+      }
+
+      const distance = Math.max(0, track.scrollWidth - window.innerWidth)
+      if (distance <= 8) return
+
+      tween = gsap.to(track, {
+        x: -distance,
+        ease: 'none',
+        scrollTrigger: {
+          id: 'destination-pin',
+          trigger: section,
+          start: 'top top',
+          end: () => `+=${Math.max(0, track.scrollWidth - window.innerWidth) + 180}`,
+          pin: true,
+          scrub: 0.8,
+          invalidateOnRefresh: true,
+        },
+      })
+      ScrollTrigger.refresh()
+    }
+
+    const scheduleBuild = () => {
+      if (frame) cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(() => {
+        frame = 0
+        build()
+      })
+    }
+    const images = [...track.querySelectorAll('img')]
+    images.forEach((image) => {
+      image.addEventListener('load', scheduleBuild)
+      image.addEventListener('error', scheduleBuild)
+    })
+    if (typeof ResizeObserver !== 'undefined') {
+      resizeObserver = new ResizeObserver(scheduleBuild)
+      resizeObserver.observe(track)
+    }
+    window.addEventListener('resize', scheduleBuild)
+    motionPreference.addEventListener?.('change', scheduleBuild)
+    mobileBreakpoint.addEventListener?.('change', scheduleBuild)
+    scheduleBuild()
+
+    return () => {
+      if (frame) cancelAnimationFrame(frame)
+      window.removeEventListener('resize', scheduleBuild)
+      motionPreference.removeEventListener?.('change', scheduleBuild)
+      mobileBreakpoint.removeEventListener?.('change', scheduleBuild)
+      images.forEach((image) => {
+        image.removeEventListener('load', scheduleBuild)
+        image.removeEventListener('error', scheduleBuild)
+      })
+      resizeObserver?.disconnect()
+      clearTween()
+    }
+  }, { scope: sectionRef, dependencies: [items], revertOnUpdate: true })
+
+  return (
+    <section className="section destinations-section" ref={sectionRef}>
+      <div className="destination-heading-wrap"><div className="container"><SectionHeading eyebrow="FIND YOUR HORIZON" title={<>Where Will You <em>Go Next?</em></>} /></div></div>
+      {loading ? <div className="container"><p className="empty-content" role="status">Loading destinations…</p></div>
+        : error ? <div className="container"><p className="empty-content" role="alert">{error} <button type="button" className="text-link" onClick={retry}>Retry</button></p></div>
+          : items.length ? <>
+            <div className="destination-mobile">
+              <Swiper modules={[Navigation, Pagination, A11y, Keyboard]} slidesPerView={1.08} spaceBetween={12} navigation={{ nextEl: '.destination-next', prevEl: '.destination-prev' }} pagination={{ clickable: true, el: '.destination-pagination' }} keyboard={{ enabled: true }}>
+                {items.map((item) => <SwiperSlide key={item.id}><DestinationCard item={item} /></SwiperSlide>)}
+              </Swiper>
+              <div className="carousel-controls destination-controls"><div className="destination-pagination" />{items.length > 1 && <div className="carousel-arrows"><button className="carousel-arrow destination-prev" aria-label="Previous destination"><ChevronLeft size={18} /></button><button className="carousel-arrow destination-next" aria-label="Next destination"><ChevronRight size={18} /></button></div>}</div>
+            </div>
+            <div className="destination-desktop"><div className="destination-track" ref={trackRef}>{items.map((item) => <DestinationCard item={item} key={item.id} />)}</div></div>
+          </> : <div className="container"><p className="empty-content" role="status">No published destinations are currently available.</p></div>}
+    </section>
+  )
+}
+
+function AboutPreview() {
+  const sectionRef = useRef(null)
+  useGSAP(() => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const mobile = window.matchMedia('(max-width: 680px)').matches
+    gsap.from(sectionRef.current.querySelector('.about-image'), {
+      x: mobile ? 0 : -30, y: mobile ? 16 : 0, opacity: 0, duration: 0.8,
+      scrollTrigger: { trigger: sectionRef.current, start: 'top 78%', once: true },
+    })
+    gsap.from(sectionRef.current.querySelectorAll('.about-copy .section-heading, .about-highlights li, .about-copy .button'), {
+      y: 22, opacity: 0, duration: 0.6, stagger: 0.1,
+      scrollTrigger: { trigger: sectionRef.current, start: 'top 72%', once: true },
+    })
+    if (!window.matchMedia('(max-width: 680px)').matches) {
+      gsap.to(sectionRef.current.querySelector('.about-image img'), {
+        yPercent: -5, ease: 'none',
+        scrollTrigger: { trigger: sectionRef.current, start: 'top bottom', end: 'bottom top', scrub: true },
+      })
+    }
+  }, { scope: sectionRef })
+
+  return <section className="section section-cream" ref={sectionRef}><div className="container about-preview"><div className="about-image"><img src="https://images.unsplash.com/photo-1527631746610-bca00a040d60?auto=format&fit=crop&w=1400&q=85" alt="Travellers walking through a mountain landscape" loading="lazy" /><span className="about-image-label">Journey beyond the ordinary</span></div><div className="about-copy"><SectionHeading eyebrow="THE TRAMPER WAY" title="More Than Just Travel" copy="TRAMPER India is a placeholder for a considered travel company helping curious people find their next perspective. Official company information will be added here." /><ul className="about-highlights"><li>Thoughtfully planned journeys</li><li>Curiosity-led local experiences</li><li>Personal assistance throughout</li></ul><Link className="button button-dark" to="/about">Learn more <ArrowRight size={17} /></Link></div></div></section>
+}
+
+function Gallery() {
+  const [paused, setPaused] = useState(false)
+  const [lightboxIndex, setLightboxIndex] = useState(null)
+  const closeButtonRef = useRef(null)
+  const sectionRef = useRef(null)
+  const { images, loading, error } = usePublicGalleryImages()
+
+  useEffect(() => {
+    if (lightboxIndex === null) return
+    const previousOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    closeButtonRef.current?.focus()
+    const onKeyDown = (event) => {
+      if (event.key === 'Escape') setLightboxIndex(null)
+      if (event.key === 'ArrowRight') setLightboxIndex((index) => (index + 1) % images.length)
+      if (event.key === 'ArrowLeft') setLightboxIndex((index) => (index - 1 + images.length) % images.length)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.body.style.overflow = previousOverflow
+      window.removeEventListener('keydown', onKeyDown)
+    }
+  }, [images.length, lightboxIndex])
+
+  useGSAP(() => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    gsap.from(sectionRef.current.querySelector('.section-heading'), {
+      y: 24, opacity: 0, duration: 0.7,
+      scrollTrigger: { trigger: sectionRef.current, start: 'top 82%', once: true },
+    })
+  }, { scope: sectionRef })
+
+  const rowOne = [...images, ...images]
+  const rowTwo = [...images].reverse()
+  const doubledRowTwo = [...rowTwo, ...rowTwo]
+
+  return (
+    <section className="section gallery-section" ref={sectionRef}>
+      <div className="container">
+        <div className="gallery-heading-row"><SectionHeading eyebrow="FIELD NOTES" title="Moments Worth Exploring" />{images.length > 0 && <button className="gallery-toggle" type="button" onClick={() => setPaused((value) => !value)} aria-pressed={paused}>{paused ? <Play size={16} /> : <Pause size={16} />}{paused ? 'Play gallery' : 'Pause gallery'}</button>}</div>
+        {loading ? <p className="empty-content" role="status">Loading published Gallery images…</p>
+          : error ? <p className="empty-content" role="alert">Gallery images are temporarily unavailable.</p>
+            : images.length ? <div className={paused ? 'moving-gallery is-paused' : 'moving-gallery'}>
+              <div className="moving-row moving-row-one">{rowOne.map((image, index) => <button type="button" key={`row-one-${image.id}-${index}`} onClick={() => setLightboxIndex(index % images.length)} aria-label={`Open ${image.alt_text}`}><img src={image.secure_url} alt={image.alt_text} loading="lazy" /></button>)}</div>
+              <div className="moving-row moving-row-two">{doubledRowTwo.map((image, index) => <button type="button" key={`row-two-${image.id}-${index}`} onClick={() => setLightboxIndex(images.findIndex((item) => item.id === image.id))} aria-label={`Open ${image.alt_text}`}><img src={image.secure_url} alt={image.alt_text} loading="lazy" /></button>)}</div>
+            </div> : <p className="empty-content" role="status">Published Gallery images will appear here.</p>}
+        <div className="section-link"><Link className="text-link" to="/gallery">Visit the gallery <ArrowRight size={17} /></Link></div>
+      </div>
+      {lightboxIndex !== null && images[lightboxIndex] && <div className="lightbox" role="dialog" aria-modal="true" aria-label="Travel image viewer"><button className="lightbox-backdrop" aria-label="Close image viewer" onClick={() => setLightboxIndex(null)} /><button ref={closeButtonRef} className="lightbox-close" type="button" onClick={() => setLightboxIndex(null)} aria-label="Close"><X size={22} /></button><button className="lightbox-arrow lightbox-prev" type="button" onClick={() => setLightboxIndex((lightboxIndex - 1 + images.length) % images.length)} aria-label="Previous image"><ChevronLeft size={24} /></button><img src={images[lightboxIndex].secure_url} alt={images[lightboxIndex].alt_text} /><button className="lightbox-arrow lightbox-next" type="button" onClick={() => setLightboxIndex((lightboxIndex + 1) % images.length)} aria-label="Next image"><ChevronRight size={24} /></button></div>}
+    </section>
+  )
+}
+
+function Testimonials() {
+  const sectionRef = useRef(null)
+  useGSAP(() => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    gsap.from(sectionRef.current.querySelectorAll('.testimonial-heading, .testimonial-swiper'), {
+      y: 24, opacity: 0, duration: 0.7, stagger: 0.12,
+      scrollTrigger: { trigger: sectionRef.current, start: 'top 78%', once: true },
+    })
+  }, { scope: sectionRef })
+
+  if (testimonials.length === 0) return null
+
+  return (
+    <section className="section testimonials-section" ref={sectionRef}>
+      <div className="container">
+        <div className="testimonial-heading"><SectionHeading eyebrow="TRAVELLER STORIES" title={<>Stories From Our <em>Travellers</em></>} copy="Sample placeholder reviews for development only. Approved testimonials will replace these in a later phase." /></div>
+        <Swiper className="testimonial-swiper" modules={[Navigation, Pagination, A11y, Keyboard]} slidesPerView={1} spaceBetween={18} navigation={{ nextEl: '.testimonial-next', prevEl: '.testimonial-prev' }} pagination={{ clickable: true, el: '.testimonial-pagination' }} keyboard={{ enabled: true }} breakpoints={{ 681: { slidesPerView: 2 }, 1024: { slidesPerView: 3 } }}>
+          {testimonials.map((item) => <SwiperSlide key={item.id}><article className="testimonial"><div className="testimonial-rating"><div className="stars">{[1, 2, 3, 4, 5].map((star) => <Star key={star} size={14} fill="currentColor" />)}</div><span>Placeholder</span></div><blockquote>“{item.quote}”</blockquote><div className="traveller"><span className="traveller-avatar" aria-hidden="true">{item.name.charAt(0)}</span><p>{item.name}<span>{item.trip}</span></p></div></article></SwiperSlide>)}
+        </Swiper>
+        <div className="carousel-controls testimonial-controls"><div className="testimonial-pagination" /><div className="carousel-arrows"><button className="carousel-arrow testimonial-prev" aria-label="Previous testimonial"><ChevronLeft size={18} /></button><button className="carousel-arrow testimonial-next" aria-label="Next testimonial"><ChevronRight size={18} /></button></div></div>
+      </div>
+    </section>
+  )
+}
+
+function Enquiry() {
+  const { settings } = usePublicCompanySettings()
+  const whatsappUrl = buildWhatsAppUrl(settings.whatsappNumber)
+  const sectionRef = useRef(null)
+  useGSAP(() => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    gsap.from(sectionRef.current.querySelectorAll('.enquiry-content > *'), {
+      y: 24, opacity: 0, duration: 0.65, stagger: 0.11,
+      scrollTrigger: { trigger: sectionRef.current, start: 'top 78%', once: true },
+    })
+  }, { scope: sectionRef })
+
+  return <section className="enquiry-section" ref={sectionRef}><div className="enquiry-image" /><div className="container enquiry-content"><span className="eyebrow light">YOUR NEXT CHAPTER</span><h2>Your Next Adventure<br /><em>Starts Here.</em></h2><p>Tell us where you want to go. This demonstration is not connected to an enquiry service yet.</p><div className="hero-actions"><Link className="button" to="/contact">Enquire now <ArrowRight size={17} /></Link>{whatsappUrl && <a className="button button-outline-light" href={whatsappUrl} target="_blank" rel="noopener noreferrer"><MessageCircle size={16} />WhatsApp us</a>}</div></div></section>
+}
+
+function getSocialLinks(settings) {
+  return [
+    { label: 'Instagram', href: settings.instagramUrl, Icon: InstagramIcon },
+    { label: 'Facebook', href: settings.facebookUrl, Icon: Share2 },
+    { label: 'YouTube', href: settings.youtubeUrl, Icon: CirclePlay },
+  ].filter((item) => isSafeHttpsUrl(item.href))
+}
+
+function InstagramIcon({ size = 18 }) {
+  return (
+    <svg
+      aria-hidden="true"
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <rect x="3" y="3" width="18" height="18" rx="5" />
+      <circle cx="12" cy="12" r="4" />
+      <circle cx="17.5" cy="6.5" r="0.8" fill="currentColor" stroke="none" />
+    </svg>
+  )
+}
+
+function CompanySocialLinks({ settings }) {
+  const links = getSocialLinks(settings)
+  if (!links.length) return null
+  return (
+    <div className="company-social-links" role="group" aria-label="TRAMPER social media">
+      {links.map(({ label, href, Icon }) => <a key={label} href={href} target="_blank" rel="noopener noreferrer" aria-label={label === 'Instagram' ? 'Instagram tramper.india' : label}><Icon size={18} />{label === 'Instagram' && <span>tramper.india</span>}</a>)}
+    </div>
+  )
+}
+
+function Footer() {
+  const { settings } = usePublicCompanySettings()
+  const whatsappUrl = buildWhatsAppUrl(settings.whatsappNumber)
+  const phoneHref = buildTelephoneHref(settings.contactPhone)
+  const hasSocialLinks = getSocialLinks(settings).length > 0
+  const footerRef = useRef(null)
+  useGSAP(() => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    gsap.from(footerRef.current.querySelectorAll('.footer-grid > *, .footer-bottom'), {
+      y: 18, opacity: 0, duration: 0.55, stagger: 0.06,
+      scrollTrigger: { trigger: footerRef.current, start: 'top 88%', once: true },
+    })
+  }, { scope: footerRef })
+
+  return (
+    <footer className="site-footer" ref={footerRef}>
+      <div className="container footer-grid">
+        <div><Logo /><p className="footer-tagline">{company.tagline}</p></div>
+        <div><h3>Explore</h3>{navItems.map((item) => <Link key={item.href} to={item.href}>{item.label}</Link>)}</div>
+        <div>
+          <h3>Contact</h3>
+          {settings.contactEmail && <a href={`mailto:${settings.contactEmail}`}>{settings.contactEmail}</a>}
+          {phoneHref && <a href={phoneHref}>{settings.contactPhone}</a>}
+          {settings.officeAddress && <span className="footer-address">{settings.officeAddress}</span>}
+          {whatsappUrl && <a href={whatsappUrl} target="_blank" rel="noopener noreferrer">WhatsApp</a>}
+        </div>
+        <div><h3>Stay connected</h3>{hasSocialLinks ? <CompanySocialLinks settings={settings} /> : <p className="footer-social-empty">Social links will appear here when available.</p>}</div>
+      </div>
+      <div className="container footer-bottom">
+        <div className="footer-credits">
+          <span className="footer-copyright">© {currentYear} TRAMPER India. Copyright by Aryan Solanki &amp; Chaitanya Sanchaniya.</span>
+          <span className="footer-created-by">Created by Aryan Solanki &amp; Chaitanya Sanchaniya</span>
+          <div className="footer-signatures"><span>Aryan Solanki</span><span>Chaitanya Sanchaniya</span><span className="footer-phrase">orewa luffy</span></div>
+        </div>
+        <span className="footer-legal-links"><Link to="/privacy">Privacy</Link><Link to="/terms">Terms</Link></span>
+      </div>
+    </footer>
+  )
+}
+
+function Home() {
+  return <><Header /><main><Hero /><FeaturedPackages /><Benefits /><Destinations /><AboutPreview /><Gallery /><Testimonials /><Enquiry /></main><Footer /></>
+}
+
+function StarterPage({ title, eyebrow, copy }) {
+  return <><Header /><main className="starter-page container"><span className="eyebrow">{eyebrow}</span><h1>{title}</h1><p>{copy}</p><Link className="button" to="/">Back home <ArrowRight size={17} /></Link></main><Footer /></>
+}
+
+function AboutPage() {
+  const { settings } = usePublicCompanySettings()
+  return <StarterPage eyebrow="OUR STORY" title={`About ${settings.companyName || company.name}`} copy="Official company story and values will be added here." />
+}
+
+function ContactPage() {
+  const { settings, error } = usePublicCompanySettings()
+  const whatsappUrl = buildWhatsAppUrl(settings.whatsappNumber)
+  const phoneHref = buildTelephoneHref(settings.contactPhone)
+  const contactMethods = [
+    { label: 'Email', value: settings.contactEmail, href: settings.contactEmail ? `mailto:${settings.contactEmail}` : '', Icon: Mail },
+    { label: 'Phone', value: settings.contactPhone, href: phoneHref, Icon: Phone },
+    { label: 'WhatsApp', value: settings.whatsappNumber, href: whatsappUrl, Icon: MessageCircle },
+    { label: 'Office address', value: settings.officeAddress, href: '', Icon: MapPin },
+  ].filter((item) => item.value && (item.label === 'Office address' || item.href))
+
+  return (
+    <>
+      <Header />
+      <main className="starter-page container contact-page">
+        <span className="eyebrow">LET'S TALK</span>
+        <h1>Contact TRAMPER India</h1>
+        <p>Use the contact details below to get in touch with TRAMPER India.</p>
+        {error && <p className="contact-settings-error" role="status">{error}</p>}
+        {!error && contactMethods.length > 0 && <div className="contact-methods">
+          {contactMethods.map(({ label, value, href, Icon }) => <article key={label}><Icon size={20} /><div><strong>{label}</strong>{href ? <a href={href} target={label === 'WhatsApp' ? '_blank' : undefined} rel={label === 'WhatsApp' ? 'noopener noreferrer' : undefined}>{value}</a> : <span>{value}</span>}</div></article>)}
+        </div>}
+        {!error && contactMethods.length === 0 && <p className="contact-empty">Contact information has not been added yet.</p>}
+        <CompanySocialLinks settings={settings} />
+        <Link className="button contact-back-home" to="/">Back home <ArrowRight size={17} /></Link>
+      </main>
+      <Footer />
+    </>
+  )
+}
+
+function PublicStatusPage({ eyebrow, title, copy, onRetry, role = 'status' }) {
+  return (
+    <>
+      <Header />
+      <main className="starter-page container">
+        <span className="eyebrow">{eyebrow}</span>
+        <h1>{title}</h1>
+        <p role={role}>{copy}</p>
+        {onRetry && <button type="button" className="button" onClick={onRetry}>Try again</button>}
+      </main>
+      <Footer />
+    </>
+  )
+}
+
+function PackagesPage() {
+  const [packageRecords, setPackageRecords] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [attempt, setAttempt] = useState(0)
+  const [searchParams] = useSearchParams()
+  const search = (searchParams.get('search') || '').trim().toLocaleLowerCase()
+
+  useEffect(() => {
+    let active = true
+    getPublishedPackages()
+      .then((items) => {
+        if (active) setPackageRecords(items)
+      })
+      .catch(() => {
+        if (active) {
+          setPackageRecords([])
+          setError('Published packages could not be loaded.')
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+    return () => { active = false }
+  }, [attempt])
+
+  function retry() {
+    setLoading(true)
+    setError('')
+    setAttempt((value) => value + 1)
+  }
+
+  const visiblePackages = packageRecords.filter((item) => (
+    [item.name, item.destination, item.category]
+      .some((value) => value?.toLocaleLowerCase().includes(search))
+  ))
+
+  return (
+    <>
+      <Header />
+      <main className="catalog-page">
+        <section className="catalog-hero"><div className="container"><span className="eyebrow">TRAMPER COLLECTION</span><h1>Explore <em>Our Packages</em></h1><p>Find a journey shaped around the place you want to discover.</p></div></section>
+        <section className="section catalog-section"><div className="container">
+          {loading ? <p className="empty-content" role="status">Loading published packages…</p>
+            : error ? <p className="empty-content" role="alert">{error} <button type="button" className="text-link" onClick={retry}>Retry</button></p>
+              : visiblePackages.length ? <div className="catalog-grid">{visiblePackages.map((item) => <PackageCard key={item.id} item={item} />)}</div>
+                : <p className="empty-content" role="status">{search ? 'No published packages match your search.' : 'No published packages are currently available.'}</p>}
+        </div></section>
+      </main>
+      <Footer />
+    </>
+  )
+}
+
+function PackageDetailsPage() {
+  const { slug } = useParams()
+  const [item, setItem] = useState(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [attempt, setAttempt] = useState(0)
+  const [loadedSlug, setLoadedSlug] = useState('')
+  const [openItineraryDay, setOpenItineraryDay] = useState(0)
+
+  useEffect(() => {
+    let active = true
+    getPackageBySlug(slug)
+      .then((packageRecord) => {
+        if (active) {
+          setItem(packageRecord)
+          setOpenItineraryDay(0)
+          setError('')
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setItem(null)
+          setError('Package details could not be loaded.')
+        }
+      })
+      .finally(() => {
+        if (active) {
+          setLoadedSlug(slug)
+          setLoading(false)
+        }
+      })
+    return () => { active = false }
+  }, [slug, attempt])
+
+  function retry() {
+    setLoading(true)
+    setError('')
+    setAttempt((value) => value + 1)
+  }
+
+  if (loading || loadedSlug !== slug) {
+    return <PublicStatusPage eyebrow="TRAMPER JOURNEY" title="Loading package" copy="Fetching the published package details…" />
+  }
+  if (error) {
+    return <PublicStatusPage eyebrow="TRAMPER JOURNEY" title="Package unavailable" copy={error} role="alert" onRetry={retry} />
+  }
+  if (!item) return <StarterPage eyebrow="404" title="Package not found" copy="This package is unavailable or the link may be incorrect." />
+
+  const image = packageImageSource(item)
+  const heroBackground = image ? `url("${image}")` : 'linear-gradient(135deg, #6d5948, #241a13)'
+
+  return (
+    <>
+      <Header />
+      <main className="package-detail-page">
+        <section className="package-detail-hero" style={{ '--detail-image': heroBackground }}>
+          <div className="container"><span className="eyebrow light">{item.destination}{item.category ? ` · ${item.category}` : ''}</span><h1>{item.name}</h1>{item.shortDescription && <p>{item.shortDescription}</p>}</div>
+        </section>
+        <section className="section"><div className="container detail-layout"><article><span className="eyebrow">ABOUT THIS JOURNEY</span><h2>Experience {item.destination}</h2><p>{item.detailedDescription || item.shortDescription}</p>{item.destinationSlug && <Link className="text-link" to={`/destinations/${item.destinationSlug}`}>Explore {item.destination} <ArrowRight size={15} /></Link>}</article><aside><span>Starting from</span><strong>{item.startingPrice}</strong><small>{item.durationDays ?? '—'} days / {item.durationNights ?? '—'} nights{item.priceBasis ? ` · ${item.priceBasis}` : ''}</small><Link className="button" to="/contact">Enquire now <ArrowRight size={16} /></Link></aside></div></section>
+        {item.itinerary.length > 0 && (
+          <section className="section package-itinerary-section">
+            <div className="container">
+              <SectionHeading eyebrow="THE JOURNEY" title={<>Your <em>Itinerary</em></>} />
+              <div className="package-itinerary">
+                {item.itinerary.map((day, index) => {
+                  const dayNumber = day.dayNumber ?? index + 1
+                  const title = day.title?.trim() || `Day ${dayNumber}`
+                  const isExpanded = openItineraryDay === index
+                  const triggerId = `package-itinerary-trigger-${item.id}-${index}`
+                  const panelId = `package-itinerary-panel-${item.id}-${index}`
+
+                  return (
+                    <article className={isExpanded ? 'is-open' : ''} key={day.id || `${dayNumber}-${index}`}>
+                      <h3 className="package-itinerary-heading">
+                        <button
+                          type="button"
+                          className="package-itinerary-trigger"
+                          id={triggerId}
+                          aria-expanded={isExpanded}
+                          aria-controls={panelId}
+                          onClick={() => setOpenItineraryDay(isExpanded ? -1 : index)}
+                        >
+                          <span className="package-itinerary-day">DAY {dayNumber}</span>
+                          <span className="package-itinerary-title">{title}</span>
+                          <ChevronDown className="package-itinerary-chevron" size={20} aria-hidden="true" />
+                        </button>
+                      </h3>
+                      <div
+                        className={`package-itinerary-panel${isExpanded ? ' is-open' : ''}`}
+                        id={panelId}
+                        role="region"
+                        aria-labelledby={triggerId}
+                        aria-hidden={!isExpanded}
+                      >
+                        <div className="package-itinerary-panel-inner">
+                          {day.description && <p>{day.description}</p>}
+                          {day.overnightLocation && <small>Overnight in {day.overnightLocation}</small>}
+                        </div>
+                      </div>
+                    </article>
+                  )
+                })}
+              </div>
+            </div>
+          </section>
+        )}
+        {item.galleryImages.length > 0 && <section className="section package-gallery-section"><div className="container"><SectionHeading eyebrow="IN PICTURES" title={<>Journey <em>Gallery</em></>} /><div className="package-detail-gallery">{item.galleryImages.map((photo) => <img key={photo.cloudinary_public_id || photo.secure_url} src={photo.secure_url} alt={photo.alt_text || item.name} loading="lazy" />)}</div></div></section>}
+        {(item.inclusions.length > 0 || item.exclusions.length > 0) && <section className="section package-inclusions-section"><div className="container package-detail-lists">
+          {item.inclusions.length > 0 && <article><span className="eyebrow">WHAT'S INCLUDED</span><ul>{item.inclusions.map((entry, index) => <li key={`${entry}-${index}`}>{entry}</li>)}</ul></article>}
+          {item.exclusions.length > 0 && <article><span className="eyebrow">NOT INCLUDED</span><ul>{item.exclusions.map((entry, index) => <li key={`${entry}-${index}`}>{entry}</li>)}</ul></article>}
+        </div></section>}
+      </main>
+      <Footer />
+    </>
+  )
+}
+
+function destinationNameToSlug(name) {
+  return name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '')
+}
+
+function DestinationsPage() {
+  const [publishedDestinations, setPublishedDestinations] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [attempt, setAttempt] = useState(0)
+
+  useEffect(() => {
+    let active = true
+    getPublishedDestinations()
+      .then((items) => {
+        if (active) setPublishedDestinations(items)
+      })
+      .catch(() => {
+        if (active) {
+          setPublishedDestinations([])
+          setError('Published destinations could not be loaded.')
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+    return () => { active = false }
+  }, [attempt])
+
+  function retry() {
+    setLoading(true)
+    setError('')
+    setAttempt((value) => value + 1)
+  }
+
+  return (
+    <>
+      <Header />
+      <main className="catalog-page">
+        <section className="catalog-hero"><div className="container"><span className="eyebrow">DISCOVER INDIA</span><h1>Where Will You <em>Go Next?</em></h1><p>Explore destinations selected for landscapes, culture and unforgettable journeys.</p></div></section>
+        <section className="section catalog-section"><div className="container">
+          {loading ? <p className="empty-content" role="status">Loading published destinations…</p>
+            : error ? <p className="empty-content" role="alert">{error} <button type="button" className="text-link" onClick={retry}>Retry</button></p>
+              : publishedDestinations.length ? <div className="destination-list-grid">{publishedDestinations.map((item) => <DestinationCard item={item} explore key={item.id} />)}</div>
+                : <p className="empty-content" role="status">No published destinations are currently available.</p>}
+        </div></section>
+      </main>
+      <Footer />
+    </>
+  )
+}
+
+function DestinationDetailPage() {
+  const { slug } = useParams()
+  const [destination, setDestination] = useState(null)
+  const [matchingPackages, setMatchingPackages] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [attempt, setAttempt] = useState(0)
+  const [loadedSlug, setLoadedSlug] = useState('')
+
+  useEffect(() => {
+    let active = true
+    async function loadDestination() {
+      try {
+        const record = await getDestinationBySlug(slug)
+        if (!active) return
+        setError('')
+        setDestination(record)
+        if (!record) {
+          setMatchingPackages([])
+          return
+        }
+        setMatchingPackages(await getPackagesByDestination(record.id))
+      } catch {
+        if (active) {
+          setDestination(null)
+          setMatchingPackages([])
+          setError('Destination details could not be loaded.')
+        }
+      } finally {
+        if (active) {
+          setLoadedSlug(slug)
+          setLoading(false)
+        }
+      }
+    }
+    void loadDestination()
+    return () => { active = false }
+  }, [slug, attempt])
+
+  function retry() {
+    setLoading(true)
+    setError('')
+    setAttempt((value) => value + 1)
+  }
+
+  if (loading || loadedSlug !== slug) {
+    return <PublicStatusPage eyebrow="DISCOVER INDIA" title="Loading destination" copy="Fetching published destination details…" />
+  }
+  if (error) {
+    return <PublicStatusPage eyebrow="DISCOVER INDIA" title="Destination unavailable" copy={error} role="alert" onRetry={retry} />
+  }
+  if (!destination) return <StarterPage eyebrow="404" title="Destination not found" copy="This destination is unavailable or the link may be incorrect." />
+
+  const fallback = destinationImageFallbacks.find((item) => item.name.toLocaleLowerCase() === destination.name.toLocaleLowerCase())
+  const image = destination.image || fallback?.image
+  const heroBackground = image ? `url("${image}")` : 'linear-gradient(135deg, #6d5948, #241a13)'
+  return (
+    <>
+      <Header />
+      <main>
+        <section className="destination-detail-hero" style={{ '--destination-image': heroBackground }}><div className="container"><span className="eyebrow light">{destination.region || fallback?.region}</span><h1>{destination.name}</h1>{(destination.description || fallback?.tagline) && <p>{destination.description || fallback?.tagline}</p>}</div></section>
+        <section className="section catalog-section"><div className="container"><SectionHeading eyebrow="TRAMPER JOURNEYS" title={<>Packages in <em>{destination.name}</em></>} />{matchingPackages.length ? <div className="catalog-grid">{matchingPackages.map((item) => <PackageCard key={item.id} item={item} />)}</div> : <p className="empty-content" role="status">No published packages are available for {destination.name} yet.</p>}</div></section>
+      </main>
+      <Footer />
+    </>
+  )
+}
+
+function GalleryPage() {
+  const { images, loading, error, reload } = usePublicGalleryImages()
+  const [lightboxIndex, setLightboxIndex] = useState(null)
+  const closeButtonRef = useRef(null)
+
+  useEffect(() => {
+    if (lightboxIndex === null) return undefined
+    const previousOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    closeButtonRef.current?.focus()
+    function onKeyDown(event) {
+      if (event.key === 'Escape') setLightboxIndex(null)
+      if (event.key === 'ArrowRight') setLightboxIndex((index) => (index + 1) % images.length)
+      if (event.key === 'ArrowLeft') setLightboxIndex((index) => (index - 1 + images.length) % images.length)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.body.style.overflow = previousOverflow
+      window.removeEventListener('keydown', onKeyDown)
+    }
+  }, [images.length, lightboxIndex])
+
+  return (
+    <>
+      <Header />
+      <main>
+        <section className="section gallery-page-section">
+          <div className="container">
+            <SectionHeading eyebrow="FIELD NOTES" title={<>Moments Worth <em>Exploring</em></>} copy="A collection of journeys and moments from the TRAMPER India community." />
+            {loading ? <p className="empty-content" role="status">Loading published Gallery images…</p>
+              : error ? <div className="gallery-page-error" role="alert"><p>Gallery images are temporarily unavailable.</p><button className="button button-dark" type="button" onClick={() => void reload()}>Try again</button></div>
+                : images.length ? <div className="public-gallery-grid">{images.map((image, index) => <button className="public-gallery-item" type="button" key={image.id} onClick={() => setLightboxIndex(index)} aria-label={`Open ${image.alt_text}`}><img src={image.secure_url} alt={image.alt_text} loading="lazy" />{(image.title || image.caption) && <span><strong>{image.title}</strong>{image.caption && <small>{image.caption}</small>}</span>}</button>)}</div>
+                  : <p className="empty-content" role="status">No published Gallery images yet. Please check back soon.</p>}
+          </div>
+          {lightboxIndex !== null && images[lightboxIndex] && <div className="lightbox" role="dialog" aria-modal="true" aria-label="Travel image viewer"><button className="lightbox-backdrop" aria-label="Close image viewer" onClick={() => setLightboxIndex(null)} /><button ref={closeButtonRef} className="lightbox-close" type="button" onClick={() => setLightboxIndex(null)} aria-label="Close"><X size={22} /></button><button className="lightbox-arrow lightbox-prev" type="button" onClick={() => setLightboxIndex((lightboxIndex - 1 + images.length) % images.length)} aria-label="Previous image"><ChevronLeft size={24} /></button><img src={images[lightboxIndex].secure_url} alt={images[lightboxIndex].alt_text} /><button className="lightbox-arrow lightbox-next" type="button" onClick={() => setLightboxIndex((lightboxIndex + 1) % images.length)} aria-label="Next image"><ChevronRight size={24} /></button></div>}
+        </section>
+      </main>
+      <Footer />
+    </>
+  )
+}
+
+function App() {
+  return <BrowserRouter><PublicCompanySettingsProvider><Routes>
+    <Route path="/admin/*" element={<AdminApp />} />
+    <Route path="/" element={<Home />} />
+    <Route path="/packages" element={<PackagesPage />} />
+    <Route path="/packages/:slug" element={<PackageDetailsPage />} />
+    <Route path="/destinations" element={<DestinationsPage />} />
+    <Route path="/destinations/:slug" element={<DestinationDetailPage />} />
+    <Route path="/about" element={<AboutPage />} />
+    <Route path="/gallery" element={<GalleryPage />} />
+    <Route path="/contact" element={<ContactPage />} />
+    <Route path="/privacy" element={<StarterPage eyebrow="TRAMPER INDIA" title="Privacy policy" copy="Policy content will be supplied before launch." />} />
+    <Route path="/terms" element={<StarterPage eyebrow="TRAMPER INDIA" title="Terms and conditions" copy="Terms content will be supplied before launch." />} />
+    <Route path="*" element={<StarterPage eyebrow="404" title="That trail ends here" copy="The page you are looking for could not be found." />} />
+  </Routes></PublicCompanySettingsProvider></BrowserRouter>
+}
+
+export default App

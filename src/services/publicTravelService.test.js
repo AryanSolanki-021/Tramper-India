@@ -1,0 +1,144 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+const { supabaseMock } = vi.hoisted(() => ({
+  supabaseMock: { from: vi.fn() },
+}))
+
+vi.mock('../lib/supabase', () => ({ supabase: supabaseMock }))
+
+import {
+  getPackageBySlug,
+  getPublishedDestinations,
+  getPublishedPackages,
+} from './publicTravelService'
+
+function createQuery(result) {
+  const query = {
+    select: vi.fn(() => query),
+    eq: vi.fn(() => query),
+    in: vi.fn(() => query),
+    order: vi.fn(() => Promise.resolve(result)),
+    maybeSingle: vi.fn(() => Promise.resolve(result)),
+  }
+  return query
+}
+
+describe('public travel service', () => {
+  beforeEach(() => {
+    vi.resetAllMocks()
+  })
+
+  it('only loads published packages with published destinations and maps authoritative Cloudinary images', async () => {
+    const packageRow = {
+      id: 'package-uuid',
+      name: 'Ladakh Escape',
+      slug: 'ladakh-escape',
+      destination_id: 'destination-uuid',
+      description: 'A mountain journey.',
+      short_description: 'Explore Ladakh.',
+      category: 'Adventure',
+      price: 25000,
+      price_basis: 'Per person',
+      duration_days: 5,
+      duration_nights: 4,
+      inclusions: ['Stay'],
+      exclusions: ['Flights'],
+      status: 'published',
+      is_featured: true,
+      cover_image_url: 'https://legacy.test/old-cover.jpg',
+      gallery_image_urls: ['https://legacy.test/old-gallery.jpg'],
+      destination: {
+        id: 'destination-uuid',
+        name: 'Ladakh',
+        slug: 'ladakh',
+        is_published: true,
+      },
+    }
+    const packageQuery = createQuery({ data: [packageRow], error: null })
+    const imageQuery = createQuery({
+      data: [
+        {
+          package_id: 'package-uuid',
+          cloudinary_public_id: 'cover-id',
+          secure_url: 'https://res.cloudinary.com/tramper/cover.jpg',
+          alt_text: 'Ladakh cover',
+          image_type: 'cover',
+          sort_order: 0,
+        },
+        {
+          package_id: 'package-uuid',
+          cloudinary_public_id: 'gallery-id',
+          secure_url: 'https://res.cloudinary.com/tramper/gallery.jpg',
+          alt_text: 'Mountain view',
+          image_type: 'gallery',
+          sort_order: 0,
+        },
+      ],
+      error: null,
+    })
+    supabaseMock.from.mockImplementation((table) => table === 'packages' ? packageQuery : imageQuery)
+
+    await expect(getPublishedPackages()).resolves.toEqual([
+      expect.objectContaining({
+        id: 'package-uuid',
+        name: 'Ladakh Escape',
+        destination: 'Ladakh',
+        destinationSlug: 'ladakh',
+        startingPrice: '₹25,000',
+        durationDays: 5,
+        featured: true,
+        published: true,
+        image: 'https://res.cloudinary.com/tramper/cover.jpg',
+        galleryImages: [expect.objectContaining({ secure_url: 'https://res.cloudinary.com/tramper/gallery.jpg' })],
+      }),
+    ])
+    expect(packageQuery.eq).toHaveBeenCalledWith('status', 'published')
+    expect(packageQuery.eq).toHaveBeenCalledWith('destination.is_published', true)
+    expect(imageQuery.in).toHaveBeenCalledWith('package_id', ['package-uuid'])
+  })
+
+  it('uses legacy image URLs only when a package has no package_images records', async () => {
+    const packageRow = {
+      id: 'package-uuid',
+      name: 'Legacy package',
+      slug: 'legacy-package',
+      destination_id: 'destination-uuid',
+      status: 'published',
+      is_featured: false,
+      cover_image_url: 'https://legacy.test/cover.jpg',
+      gallery_image_urls: ['https://legacy.test/gallery.jpg'],
+      destination: { id: 'destination-uuid', name: 'Goa', slug: 'goa', is_published: true },
+    }
+    const packageQuery = createQuery({ data: [packageRow], error: null })
+    const imageQuery = createQuery({ data: [], error: null })
+    supabaseMock.from.mockImplementation((table) => table === 'packages' ? packageQuery : imageQuery)
+
+    const [item] = await getPublishedPackages()
+    expect(item.image).toBe('https://legacy.test/cover.jpg')
+    expect(item.galleryImages).toEqual([
+      expect.objectContaining({
+        secure_url: 'https://legacy.test/gallery.jpg',
+        legacy: true,
+      }),
+    ])
+  })
+
+  it('filters destinations by publication and returns no data for a hidden package slug', async () => {
+    const destinationQuery = createQuery({
+      data: [{ id: 'destination-uuid', name: 'Goa', slug: 'goa', is_published: true }],
+      error: null,
+    })
+    const packageQuery = createQuery({ data: null, error: null })
+    supabaseMock.from.mockImplementation((table) => table === 'destinations' ? destinationQuery : packageQuery)
+
+    await expect(getPublishedDestinations()).resolves.toEqual([
+      expect.objectContaining({ id: 'destination-uuid', slug: 'goa', published: true }),
+    ])
+    expect(destinationQuery.eq).toHaveBeenCalledWith('is_published', true)
+
+    await expect(getPackageBySlug('draft-slug')).resolves.toBeNull()
+    expect(packageQuery.eq).toHaveBeenCalledWith('status', 'published')
+    expect(packageQuery.eq).toHaveBeenCalledWith('destination.is_published', true)
+    expect(packageQuery.eq).toHaveBeenCalledWith('slug', 'draft-slug')
+  })
+})
