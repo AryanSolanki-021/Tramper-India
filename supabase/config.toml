@@ -1,0 +1,7 @@
+[functions.submit-customer-enquiry]
+verify_jwt = false
+
+# Publicly routable only for a server-to-server caller carrying the separate
+# high-entropy ZOHO_SYNC_INVOCATION_SECRET checked inside the function.
+[functions.sync-customer-enquiries-to-zoho]
+verify_jwt = false

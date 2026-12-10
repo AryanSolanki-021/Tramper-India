@@ -35,6 +35,7 @@ import {
   NavLink,
   Route,
   Routes,
+  useLocation,
   useNavigate,
   useParams,
   useSearchParams,
@@ -67,6 +68,7 @@ import {
 import { usePublicCompanySettings } from './hooks/usePublicCompanySettings'
 import { usePublicGalleryImages } from './hooks/usePublicGalleryImages'
 import { PublicCompanySettingsProvider } from './providers/PublicCompanySettingsProvider'
+import EnquiryForm from './components/EnquiryForm'
 import './App.css'
 
 gsap.registerPlugin(ScrollTrigger)
@@ -179,7 +181,7 @@ function Header() {
               {item.label}
             </NavLink>
           ))}
-          <Link className="mobile-enquire" to="/contact" onClick={() => setMenuOpen(false)}>
+          <Link className="mobile-enquire" to="/contact" state={{ enquiry: { source: 'header' } }} onClick={() => setMenuOpen(false)}>
             Enquire now
           </Link>
         </nav>
@@ -231,7 +233,7 @@ function Header() {
             <Search size={20} />
           </button>
           {whatsappUrl && <a className="icon-button whatsapp-button" href={whatsappUrl} target="_blank" rel="noopener noreferrer" aria-label="WhatsApp TRAMPER"><MessageCircle size={19} /></a>}
-          <Link className="button button-small header-cta" to="/contact">Enquire now <ArrowRight size={16} /></Link>
+          <Link className="button button-small header-cta" to="/contact" state={{ enquiry: { source: 'header' } }}>Enquire now <ArrowRight size={16} /></Link>
           <button
             ref={menuButtonRef}
             className="icon-button menu-button"
@@ -756,7 +758,7 @@ function Enquiry() {
     })
   }, { scope: sectionRef })
 
-  return <section className="enquiry-section" ref={sectionRef}><div className="enquiry-image" /><div className="container enquiry-content"><span className="eyebrow light">YOUR NEXT CHAPTER</span><h2>Your Next Adventure<br /><em>Starts Here.</em></h2><p>Tell us where you want to go. This demonstration is not connected to an enquiry service yet.</p><div className="hero-actions"><Link className="button" to="/contact">Enquire now <ArrowRight size={17} /></Link>{whatsappUrl && <a className="button button-outline-light" href={whatsappUrl} target="_blank" rel="noopener noreferrer"><MessageCircle size={16} />WhatsApp us</a>}</div></div></section>
+  return <section className="enquiry-section" ref={sectionRef}><div className="enquiry-image" /><div className="container enquiry-content"><span className="eyebrow light">YOUR NEXT CHAPTER</span><h2>Your Next Adventure<br /><em>Starts Here.</em></h2><p>Tell us where you want to go. This demonstration is not connected to an enquiry service yet.</p><div className="hero-actions"><Link className="button" to="/contact" state={{ enquiry: { source: 'home_enquiry' } }}>Enquire now <ArrowRight size={17} /></Link>{whatsappUrl && <a className="button button-outline-light" href={whatsappUrl} target="_blank" rel="noopener noreferrer"><MessageCircle size={16} />WhatsApp us</a>}</div></div></section>
 }
 
 function getSocialLinks(settings) {
@@ -852,6 +854,19 @@ function AboutPage() {
 
 function ContactPage() {
   const { settings, error } = usePublicCompanySettings()
+  const location = useLocation()
+  const routeEnquiry = location.state?.enquiry || null
+  const packageSlug = routeEnquiry?.packageSlug || ''
+  const packageId = routeEnquiry?.packageId || ''
+  const packageContextKey = packageSlug ? `${packageId}:${packageSlug}` : ''
+  const [packageResolution, setPackageResolution] = useState(null)
+  const packageResolutionIsCurrent = packageResolution?.key === packageContextKey
+  const packageSelection = packageResolutionIsCurrent ? packageResolution.packageSelection : null
+  const packageStatus = packageSlug
+    ? packageResolutionIsCurrent
+      ? packageResolution.status
+      : 'Checking the selected published package…'
+    : ''
   const whatsappUrl = buildWhatsAppUrl(settings.whatsappNumber)
   const phoneHref = buildTelephoneHref(settings.contactPhone)
   const contactMethods = [
@@ -861,20 +876,72 @@ function ContactPage() {
     { label: 'Office address', value: settings.officeAddress, href: '', Icon: MapPin },
   ].filter((item) => item.value && (item.label === 'Office address' || item.href))
 
+  useEffect(() => {
+    let active = true
+    if (!packageSlug) return () => { active = false }
+    getPackageBySlug(packageSlug)
+      .then((packageRecord) => {
+        if (!active) return
+        if (!packageRecord || (packageId && packageRecord.id !== packageId)) {
+          setPackageResolution({
+            key: packageContextKey,
+            packageSelection: null,
+            status: 'The selected package could not be verified. You can still enter a package or destination.',
+          })
+          return
+        }
+        setPackageResolution({
+          key: packageContextKey,
+          packageSelection: {
+            id: packageRecord.id,
+            slug: packageRecord.slug,
+            name: packageRecord.name,
+          },
+          status: '',
+        })
+      })
+      .catch(() => {
+        if (!active) return
+        setPackageResolution({
+          key: packageContextKey,
+          packageSelection: null,
+          status: 'The selected package could not be verified. You can still enter a package or destination.',
+        })
+      })
+    return () => { active = false }
+  }, [packageContextKey, packageId, packageSlug])
+
   return (
     <>
       <Header />
       <main className="starter-page container contact-page">
         <span className="eyebrow">LET'S TALK</span>
         <h1>Contact TRAMPER India</h1>
-        <p>Use the contact details below to get in touch with TRAMPER India.</p>
-        {error && <p className="contact-settings-error" role="status">{error}</p>}
-        {!error && contactMethods.length > 0 && <div className="contact-methods">
-          {contactMethods.map(({ label, value, href, Icon }) => <article key={label}><Icon size={20} /><div><strong>{label}</strong>{href ? <a href={href} target={label === 'WhatsApp' ? '_blank' : undefined} rel={label === 'WhatsApp' ? 'noopener noreferrer' : undefined}>{value}</a> : <span>{value}</span>}</div></article>)}
-        </div>}
-        {!error && contactMethods.length === 0 && <p className="contact-empty">Contact information has not been added yet.</p>}
-        <CompanySocialLinks settings={settings} />
-        <Link className="button contact-back-home" to="/">Back home <ArrowRight size={17} /></Link>
+        <p>Tell us a little about the journey you have in mind, or reach out to us directly.</p>
+        <div className="contact-content-grid">
+          <EnquiryForm
+            packageSelection={packageSelection}
+            packageStatus={packageStatus}
+            source={routeEnquiry?.source || 'contact_page'}
+            onAccepted={() => setPackageResolution({
+              key: packageContextKey,
+              packageSelection: null,
+              status: '',
+            })}
+          />
+          <aside className="contact-information">
+            <span className="eyebrow">HERE TO HELP</span>
+            <h2>Reach TRAMPER India</h2>
+            <p>Prefer to speak with us directly? Use any of the contact details below.</p>
+            {error && <p className="contact-settings-error" role="status">{error}</p>}
+            {!error && contactMethods.length > 0 && <div className="contact-methods">
+              {contactMethods.map(({ label, value, href, Icon }) => <article key={label}><Icon size={20} /><div><strong>{label}</strong>{href ? <a href={href} target={label === 'WhatsApp' ? '_blank' : undefined} rel={label === 'WhatsApp' ? 'noopener noreferrer' : undefined}>{value}</a> : <span>{value}</span>}</div></article>)}
+            </div>}
+            {!error && contactMethods.length === 0 && <p className="contact-empty">Contact information has not been added yet.</p>}
+            <CompanySocialLinks settings={settings} />
+            <Link className="button contact-back-home" to="/">Back home <ArrowRight size={17} /></Link>
+          </aside>
+        </div>
       </main>
       <Footer />
     </>
@@ -1008,7 +1075,7 @@ function PackageDetailsPage() {
         <section className="package-detail-hero" style={{ '--detail-image': heroBackground }}>
           <div className="container"><span className="eyebrow light">{item.destination}{item.category ? ` · ${item.category}` : ''}</span><h1>{item.name}</h1>{item.shortDescription && <p>{item.shortDescription}</p>}</div>
         </section>
-        <section className="section"><div className="container detail-layout"><article><span className="eyebrow">ABOUT THIS JOURNEY</span><h2>Experience {item.destination}</h2><p>{item.detailedDescription || item.shortDescription}</p>{item.destinationSlug && <Link className="text-link" to={`/destinations/${item.destinationSlug}`}>Explore {item.destination} <ArrowRight size={15} /></Link>}</article><aside><span>Starting from</span><strong>{item.startingPrice}</strong><small>{item.durationDays ?? '—'} days / {item.durationNights ?? '—'} nights{item.priceBasis ? ` · ${item.priceBasis}` : ''}</small><Link className="button" to="/contact">Enquire now <ArrowRight size={16} /></Link></aside></div></section>
+        <section className="section"><div className="container detail-layout"><article><span className="eyebrow">ABOUT THIS JOURNEY</span><h2>Experience {item.destination}</h2><p>{item.detailedDescription || item.shortDescription}</p>{item.destinationSlug && <Link className="text-link" to={`/destinations/${item.destinationSlug}`}>Explore {item.destination} <ArrowRight size={15} /></Link>}</article><aside><span>Starting from</span><strong>{item.startingPrice}</strong><small>{item.durationDays ?? '—'} days / {item.durationNights ?? '—'} nights{item.priceBasis ? ` · ${item.priceBasis}` : ''}</small><Link className="button" to="/contact" state={{ enquiry: { source: 'package_detail', packageId: item.id, packageSlug: item.slug } }}>Enquire now <ArrowRight size={16} /></Link></aside></div></section>
         {item.itinerary.length > 0 && (
           <section className="section package-itinerary-section">
             <div className="container">
