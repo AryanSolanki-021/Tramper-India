@@ -1,0 +1,275 @@
+import {
+  ZohoSyncError,
+  type ZohoLeadField,
+  type ZohoLeadLayout,
+  type ZohoSyncClient,
+} from './zohoSync.ts'
+
+const ZOHO_OAUTH_URL = 'https://accounts.zoho.in/oauth/v2/token'
+const APPROVED_ZOHO_API_DOMAIN = 'https://www.zohoapis.in'
+const ZOHO_TIMEOUT_MS = 10_000
+const ZOHO_ID_PATTERN = /^[0-9]{1,32}$/
+const ZOHO_VALIDATION_CODES = new Set([
+  'DUPLICATE_DATA',
+  'INVALID_DATA',
+  'INVALID_MODULE',
+  'MANDATORY_NOT_FOUND',
+])
+const ZOHO_AUTH_CODES = new Set([
+  'AUTHENTICATION_FAILURE',
+  'AUTHORIZATION_FAILED',
+  'INVALID_TOKEN',
+  'NO_PERMISSION',
+  'OAUTH_SCOPE_MISMATCH',
+])
+
+export type ZohoClientConfig = {
+  clientId: string
+  clientSecret: string
+  refreshToken: string
+  apiDomain: string
+}
+
+function errorForPreflightStatus(status: number) {
+  if (status === 401 || status === 403) return new ZohoSyncError('zoho_auth_failed', true)
+  if (status === 429) return new ZohoSyncError('zoho_rate_limited', false)
+  if (status >= 500 || status === 408) return new ZohoSyncError('zoho_server_error', false)
+  return new ZohoSyncError('zoho_layout_configuration', true)
+}
+
+function errorForOAuthStatus(status: number) {
+  if (status === 429) return new ZohoSyncError('zoho_rate_limited', false)
+  if (status >= 500 || status === 408) return new ZohoSyncError('zoho_server_error', false)
+  return new ZohoSyncError('zoho_auth_failed', true)
+}
+
+function errorCode(payload: Record<string, unknown>) {
+  const first = Array.isArray(payload.data) && payload.data.length === 1 ? payload.data[0] : null
+  if (first && typeof first === 'object' && typeof (first as Record<string, unknown>).code === 'string') {
+    return (first as Record<string, string>).code.toUpperCase()
+  }
+  return typeof payload.code === 'string' ? payload.code.toUpperCase() : ''
+}
+
+function responseUnconfirmed() {
+  return new ZohoSyncError('zoho_response_unconfirmed', true)
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value && typeof value === 'object' && !Array.isArray(value))
+}
+
+function parseField(value: unknown): ZohoLeadField | null {
+  if (!isRecord(value) || typeof value.api_name !== 'string') return null
+  const operationType = isRecord(value.operation_type) ? value.operation_type : null
+  return {
+    api_name: value.api_name,
+    required: typeof value.required === 'boolean' ? value.required : undefined,
+    read_only: typeof value.read_only === 'boolean' ? value.read_only : undefined,
+    field_read_only: typeof value.field_read_only === 'boolean' ? value.field_read_only : undefined,
+    custom_field: typeof value.custom_field === 'boolean' ? value.custom_field : undefined,
+    system_mandatory: typeof value.system_mandatory === 'boolean' ? value.system_mandatory : undefined,
+    operation_type: operationType
+      ? { api_create: typeof operationType.api_create === 'boolean' ? operationType.api_create : undefined }
+      : undefined,
+    pick_list_values: Array.isArray(value.pick_list_values) ? value.pick_list_values : undefined,
+  }
+}
+
+function parseLayout(value: unknown): ZohoLeadLayout | null {
+  if (!isRecord(value) || typeof value.id !== 'string') return null
+  if (value.sections !== undefined && !Array.isArray(value.sections)) return null
+  const sections = Array.isArray(value.sections)
+    ? value.sections.map((section) => {
+      if (!isRecord(section)) return null
+      if (section.fields !== undefined && !Array.isArray(section.fields)) return null
+      const fields = Array.isArray(section.fields) ? section.fields.map(parseField) : undefined
+      if (fields?.some((field) => field === null)) return null
+      return { fields: fields as ZohoLeadField[] | undefined }
+    })
+    : undefined
+  if (sections?.some((section) => section === null)) return null
+  return {
+    id: value.id,
+    status: typeof value.status === 'string' ? value.status : undefined,
+    sections: sections as Array<{ fields?: ZohoLeadField[] }> | undefined,
+  }
+}
+
+function parseLayouts(value: unknown): ZohoLeadLayout[] {
+  if (!Array.isArray(value)) throw new ZohoSyncError('zoho_layout_configuration', true)
+  const layouts = value.map(parseLayout)
+  if (layouts.some((layout) => layout === null)) {
+    throw new ZohoSyncError('zoho_layout_configuration', true)
+  }
+  return layouts as ZohoLeadLayout[]
+}
+
+export function createZohoClient(
+  config: ZohoClientConfig,
+  fetcher: typeof fetch = fetch,
+): ZohoSyncClient {
+  if (config.apiDomain !== APPROVED_ZOHO_API_DOMAIN) throw new Error('invalid_configuration')
+
+  async function getMetadata(url: string, token: string) {
+    let response: Response
+    try {
+      response = await fetcher(url, {
+        headers: { Authorization: `Zoho-oauthtoken ${token}` },
+        signal: AbortSignal.timeout(ZOHO_TIMEOUT_MS),
+      })
+    } catch {
+      throw new ZohoSyncError('zoho_network_error', false)
+    }
+
+    if (!response.ok) throw errorForPreflightStatus(response.status)
+    let payload: Record<string, unknown>
+    try {
+      payload = await response.json() as Record<string, unknown>
+    } catch {
+      throw new ZohoSyncError('zoho_layout_configuration', true)
+    }
+    return payload
+  }
+
+  async function refreshAccessToken() {
+    const body = new URLSearchParams({
+      grant_type: 'refresh_token',
+      client_id: config.clientId,
+      client_secret: config.clientSecret,
+      refresh_token: config.refreshToken,
+    })
+    let response: Response
+    try {
+      response = await fetcher(ZOHO_OAUTH_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body,
+        signal: AbortSignal.timeout(ZOHO_TIMEOUT_MS),
+      })
+    } catch {
+      throw new ZohoSyncError('zoho_network_error', false)
+    }
+
+    if (!response.ok) throw errorForOAuthStatus(response.status)
+    let payload: Record<string, unknown>
+    try {
+      payload = await response.json() as Record<string, unknown>
+    } catch {
+      throw new ZohoSyncError('zoho_auth_failed', true)
+    }
+    if (typeof payload.access_token !== 'string') throw new ZohoSyncError('zoho_auth_failed', true)
+    if (typeof payload.api_domain === 'string') {
+      try {
+        if (new URL(payload.api_domain).origin !== config.apiDomain) {
+          throw new ZohoSyncError('zoho_auth_failed', true)
+        }
+      } catch {
+        throw new ZohoSyncError('zoho_auth_failed', true)
+      }
+    }
+    return payload.access_token
+  }
+
+  return {
+    refreshAccessToken,
+
+    async getLeadLayouts(token: string): Promise<ZohoLeadLayout[]> {
+      const payload = await getMetadata(
+        `${config.apiDomain}/crm/v8/settings/layouts?module=Leads`,
+        token,
+      )
+      return parseLayouts(payload.layouts)
+    },
+
+    async getLeadLayout(token: string, layoutId: string): Promise<ZohoLeadLayout> {
+      if (!ZOHO_ID_PATTERN.test(layoutId)) throw new ZohoSyncError('zoho_layout_configuration', true)
+      const payload = await getMetadata(
+        `${config.apiDomain}/crm/v8/settings/layouts/${encodeURIComponent(layoutId)}?module=Leads`,
+        token,
+      )
+      const layout = parseLayouts(payload.layouts).find((candidate) => candidate.id === layoutId)
+      if (!layout) throw new ZohoSyncError('zoho_layout_configuration', true)
+      return layout
+    },
+
+    async getLeadFields(token: string): Promise<ZohoLeadField[]> {
+      const payload = await getMetadata(
+        `${config.apiDomain}/crm/v8/settings/fields?module=Leads`,
+        token,
+      )
+      if (!Array.isArray(payload.fields)) {
+        throw new ZohoSyncError('zoho_layout_configuration', true)
+      }
+      const fields = payload.fields.map(parseField)
+      if (fields.some((field) => field === null)) {
+        throw new ZohoSyncError('zoho_layout_configuration', true)
+      }
+      return fields as ZohoLeadField[]
+    },
+
+    async createLead(token: string, lead: Record<string, unknown>) {
+      let response: Response
+      try {
+        response = await fetcher(`${config.apiDomain}/crm/v8/Leads`, {
+          method: 'POST',
+          headers: {
+            Authorization: `Zoho-oauthtoken ${token}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ data: [lead], trigger: [] }),
+          signal: AbortSignal.timeout(ZOHO_TIMEOUT_MS),
+        })
+      } catch {
+        throw responseUnconfirmed()
+      }
+
+      if (response.status === 408 || response.status >= 500) throw responseUnconfirmed()
+
+      let payload: Record<string, unknown>
+      try {
+        payload = await response.json() as Record<string, unknown>
+      } catch {
+        throw responseUnconfirmed()
+      }
+
+      const first = Array.isArray(payload.data)
+        && payload.data.length === 1
+        && isRecord(payload.data[0])
+        ? payload.data[0]
+        : undefined
+      const code = errorCode(payload)
+      const noRecordOutcome = !Array.isArray(payload.data) || payload.data.length === 0
+      const explicitError = noRecordOutcome || first?.status === 'error'
+      if (code === 'TOO_MANY_REQUESTS') {
+        const recordRejected = first?.status === 'error' && first.code === 'TOO_MANY_REQUESTS'
+        const topLevelRejected = noRecordOutcome
+          && payload.code === 'TOO_MANY_REQUESTS'
+          && response.status === 429
+        if (recordRejected || topLevelRejected) {
+          throw new ZohoSyncError('zoho_rate_limited', false)
+        }
+        throw responseUnconfirmed()
+      }
+      if (explicitError && ZOHO_AUTH_CODES.has(code)) {
+        throw new ZohoSyncError('zoho_auth_failed', true)
+      }
+      if (explicitError && ZOHO_VALIDATION_CODES.has(code)) {
+        throw new ZohoSyncError('zoho_invalid_lead_data', true)
+      }
+      if (response.status === 429) throw responseUnconfirmed()
+      if (!response.ok && response.status !== 207) throw responseUnconfirmed()
+
+      if (first?.status !== 'success' || first.code !== 'SUCCESS') throw responseUnconfirmed()
+
+      const details = first.details && typeof first.details === 'object'
+        ? first.details as Record<string, unknown>
+        : null
+      const id = details?.id ?? first.id
+      if ((typeof id !== 'string' && typeof id !== 'number') || !ZOHO_ID_PATTERN.test(String(id))) {
+        throw responseUnconfirmed()
+      }
+      return String(id)
+    },
+  }
+}

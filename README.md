@@ -140,7 +140,7 @@ The Edge Functions also require server-side settings, depending on the function:
 - Gallery deletion: `SUPABASE_SERVICE_ROLE_KEY` for narrowly scoped server-side cleanup RPCs.
 - Customer enquiry submission: `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `ENQUIRY_ALLOWED_ORIGINS`, `TURNSTILE_SECRET_KEY`, `RATE_LIMIT_HMAC_SECRET`, and `IDEMPOTENCY_HMAC_SECRET`.
 - Customer enquiry calendar: optional `ENQUIRY_BUSINESS_TIME_ZONE` (defaults to `Asia/Kolkata`; not a secret).
-- Zoho sync worker: `ZOHO_CLIENT_ID`, `ZOHO_CLIENT_SECRET`, `ZOHO_REFRESH_TOKEN`, `ZOHO_API_DOMAIN`, `ZOHO_SYNC_INVOCATION_SECRET`, `ZOHO_LEADS_LAYOUT_ID`, `ZOHO_LEAD_SOURCE_VALUE`, and a synthetic-only `ZOHO_SYNC_ALLOWED_ENQUIRY_IDS`; optional batch settings and the custom unique external-ID field are documented in the [Zoho sync setup notes](./supabase/functions/sync-customer-enquiries-to-zoho/README.md).
+- Zoho sync worker: `ZOHO_CLIENT_ID`, `ZOHO_CLIENT_SECRET`, `ZOHO_REFRESH_TOKEN`, `ZOHO_API_DOMAIN`, `ZOHO_SYNC_INVOCATION_SECRET`, `ZOHO_LEADS_LAYOUT_ID`, and a synthetic-only `ZOHO_SYNC_ALLOWED_ENQUIRY_IDS`; required OAuth scopes, standard-field mapping and reconciliation steps are documented in the [Zoho sync setup notes](./supabase/functions/sync-customer-enquiries-to-zoho/README.md).
 
 `ENQUIRY_ALLOWED_ORIGINS` is a comma-separated list of exact origins (scheme and host, with port for local development); wildcards are not supported. Use Cloudflare Turnstile's test keys and synthetic customer details in a separate development Supabase project. `VITE_TURNSTILE_SITE_KEY` is a public widget key; `TURNSTILE_SECRET_KEY`, `RATE_LIMIT_HMAC_SECRET`, `IDEMPOTENCY_HMAC_SECRET`, and `SUPABASE_SERVICE_ROLE_KEY` must remain Supabase Edge Function secrets. The public function is configured with `verify_jwt = false` in `supabase/config.toml` so anonymous browser visitors can call it; the function itself enforces origin allowlisting, Turnstile, rate limiting, strict validation, and server-side storage. Supabase's hosted Edge Function Turnstile example uses the first `x-forwarded-for` address as visitor IP; the endpoint must remain behind the hosted gateway and its header-sanitization behavior must be confirmed in staging.
 
@@ -201,7 +201,7 @@ Migration files currently included:
 - `20261210010000_gallery_management.sql` - Gallery records, policies, and upload rate limits.
 - `20261210020000_gallery_safe_deletion.sql` - guarded Gallery cleanup jobs, reference checks, and retry operations.
 - `20261210030000_customer_enquiries.sql` - private rate-limit storage, RLS-protected enquiries, admin read policy, and server-only rate-limit RPC.
-- `20261211010000_zoho_crm_sync.sql` - proposed server-only Zoho worker leases, retry scheduling, and narrowly granted claim/complete/fail RPCs.
+- `20261211010000_zoho_crm_sync.sql` - pending server-only Zoho worker leases, durable create-state transitions, retry scheduling, and operator-only reconciliation RPC.
 
 The migration files are source, not a deployment mechanism. Apply them only through the approved workflow for the target project and in the required order. In particular, review the safe Gallery deletion migration against the live schema before deploying the matching deletion function. Hero video support also requires its reviewed migration, configured secrets, and explicitly deployed Edge Functions.
 

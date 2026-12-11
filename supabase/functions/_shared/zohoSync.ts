@@ -1,7 +1,6 @@
 export const ZOHO_MAX_BATCH_SIZE = 5
 export const ZOHO_MAX_ATTEMPTS = 8
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-const ZOHO_ID_PATTERN = /^[0-9]{1,32}$/
 const MAX_RETRY_DELAY_MS = 24 * 60 * 60 * 1000 - 5 * 60 * 1000
 
 export type ZohoSyncErrorCode =
@@ -32,10 +31,13 @@ export type ZohoLayoutField = {
   required?: boolean
   read_only?: boolean
   field_read_only?: boolean
-  unique?: boolean | Record<string, unknown>
-  external?: unknown
+  custom_field?: boolean
+  system_mandatory?: boolean
+  operation_type?: { api_create?: boolean }
   pick_list_values?: unknown[]
 }
+
+export type ZohoLeadField = ZohoLayoutField
 
 export type ZohoLeadLayout = {
   id: string
@@ -47,10 +49,10 @@ export type ZohoSyncStore = {
   getPendingEnquiries(ids: string[]): Promise<ZohoEnquiry[]>
   claimPending(input: {
     claimToken: string
-    enquiryIds: string[] | null
-    createdAfter: string | null
+    enquiryIds: string[]
     limit: number
   }): Promise<ZohoEnquiry[]>
+  markCreationStarted(input: { enquiryId: string; claimToken: string }): Promise<boolean>
   markSynced(input: { enquiryId: string; claimToken: string; zohoLeadId: string }): Promise<boolean>
   markFailed(input: {
     enquiryId: string
@@ -64,10 +66,10 @@ export type ZohoSyncStore = {
 export type ZohoSyncClient = {
   refreshAccessToken(): Promise<string>
   getLeadLayouts(accessToken: string): Promise<ZohoLeadLayout[]>
-  upsertLead(
+  getLeadLayout(accessToken: string, layoutId: string): Promise<ZohoLeadLayout>
+  getLeadFields(accessToken: string): Promise<ZohoLeadField[]>
+  createLead(
     accessToken: string,
-    layoutId: string,
-    externalIdField: string,
     lead: Record<string, unknown>,
   ): Promise<string>
 }
@@ -75,12 +77,7 @@ export type ZohoSyncClient = {
 export type ZohoSyncConfig = {
   invocationSecret: string
   allowedEnquiryIds: ReadonlySet<string>
-  allowBatch: boolean
-  createdAfter: string | null
   leadsLayoutId: string
-  leadSourceValue: string
-  leadStatusValue: string | null
-  externalIdField: string
 }
 
 export class ZohoSyncError extends Error {
@@ -93,6 +90,19 @@ export class ZohoSyncError extends Error {
     this.code = code
     this.permanent = permanent
   }
+}
+
+function classifyLeadCreateFailure(error: unknown) {
+  if (!(error instanceof ZohoSyncError)) {
+    return new ZohoSyncError('zoho_response_unconfirmed', true)
+  }
+  if (error.code === 'zoho_rate_limited') {
+    return new ZohoSyncError('zoho_rate_limited', false)
+  }
+  if (error.code === 'zoho_auth_failed' || error.code === 'zoho_invalid_lead_data') {
+    return new ZohoSyncError(error.code, true)
+  }
+  return new ZohoSyncError('zoho_response_unconfirmed', true)
 }
 
 function jsonResponse(body: Record<string, unknown>, status: number) {
@@ -188,10 +198,12 @@ function flattenLayoutFields(layout: ZohoLeadLayout) {
     .filter((field) => normalizedFieldName(field).length > 0)
 }
 
-function isUniqueField(field: ZohoLayoutField) {
-  if (field.unique === true) return true
-  if (field.unique && typeof field.unique === 'object' && Object.keys(field.unique).length > 0) return true
-  return field.external !== undefined && field.external !== null && field.external !== false
+function hasCompleteLayoutFields(layout: ZohoLeadLayout) {
+  const sections = layout.sections
+  return Boolean(sections?.length)
+    && sections.every((section) => Array.isArray(section.fields)
+      && section.fields.every((field) => typeof field.required === 'boolean'))
+    && flattenLayoutFields(layout).length > 0
 }
 
 function picklistValues(field: ZohoLayoutField) {
@@ -204,45 +216,84 @@ function picklistValues(field: ZohoLayoutField) {
   })
 }
 
+function combineFieldMetadata(metadata: ZohoLeadField | undefined, layoutField: ZohoLayoutField | undefined) {
+  if (!metadata && !layoutField) return undefined
+  return {
+    ...metadata,
+    ...layoutField,
+    operation_type: {
+      ...metadata?.operation_type,
+      ...layoutField?.operation_type,
+    },
+    required: layoutField?.required ?? metadata?.required,
+    system_mandatory: metadata?.system_mandatory ?? layoutField?.system_mandatory,
+    pick_list_values: layoutField?.pick_list_values ?? metadata?.pick_list_values,
+  }
+}
+
 function createDescription(enquiry: ZohoEnquiry) {
-  return [
+  const lines = [
+    `Enquiry reference: ${enquiry.id}`,
     `Full name: ${enquiry.full_name}`,
     enquiry.interested_package ? `Interested package/destination: ${enquiry.interested_package}` : null,
     enquiry.expected_travel_date ? `Expected travel date: ${enquiry.expected_travel_date}` : null,
     enquiry.number_of_travellers !== null ? `Number of travellers: ${enquiry.number_of_travellers}` : null,
-    enquiry.message ? `Additional requirements: ${enquiry.message}` : null,
     `Enquiry source: ${enquiry.enquiry_source}`,
-    `Enquiry reference: ${enquiry.id}`,
-  ].filter((line): line is string => line !== null).join('\n').slice(0, 3200)
+  ].filter((line): line is string => line !== null)
+  const descriptionWithoutMessage = lines.join('\n')
+  if (!enquiry.message) return descriptionWithoutMessage.slice(0, 3200)
+
+  const messagePrefix = 'Additional requirements: '
+  const separator = descriptionWithoutMessage.length > 0 ? '\n' : ''
+  const availableMessageLength = Math.max(
+    0,
+    3200 - descriptionWithoutMessage.length - separator.length - messagePrefix.length,
+  )
+  if (availableMessageLength === 0) return descriptionWithoutMessage.slice(0, 3200)
+  return `${descriptionWithoutMessage}${separator}${messagePrefix}${enquiry.message.slice(0, availableMessageLength)}`
 }
 
 export function mapEnquiryToZohoLead(
   enquiry: ZohoEnquiry,
   layout: ZohoLeadLayout,
-  config: Pick<ZohoSyncConfig, 'leadsLayoutId' | 'leadSourceValue' | 'leadStatusValue' | 'externalIdField'>,
+  fieldsMetadata: ZohoLeadField[],
+  config: Pick<ZohoSyncConfig, 'leadsLayoutId'>,
 ) {
   if (layout.id !== config.leadsLayoutId || layout.status !== 'active') {
     throw new ZohoSyncError('zoho_layout_configuration', true)
   }
-  const fields = flattenLayoutFields(layout)
-  const fieldsByName = new Map(fields.map((field) => [normalizedFieldName(field), field]))
+  const layoutFields = flattenLayoutFields(layout)
+  if (layoutFields.some((field) => typeof field.required !== 'boolean')
+    || fieldsMetadata.some((field) => typeof field.system_mandatory !== 'boolean')) {
+    throw new ZohoSyncError('zoho_layout_configuration', true)
+  }
+  const layoutFieldsByName = new Map(layoutFields.map((field) => [normalizedFieldName(field), field]))
+  const metadataByName = new Map(fieldsMetadata.map((field) => [normalizedFieldName(field), field]))
+  const fieldFor = (name: string) => combineFieldMetadata(
+    metadataByName.get(name),
+    layoutFieldsByName.get(name),
+  )
+  const canCreate = (field: ZohoLayoutField | undefined) => (
+    field !== undefined
+    && field.custom_field !== true
+    && field.read_only !== true
+    && field.field_read_only !== true
+    && field.operation_type?.api_create === true
+  )
+  const required = (field: ZohoLayoutField | undefined) => (
+    field?.required === true || field?.system_mandatory === true
+  )
   const mustHave = (name: string) => {
-    const field = fieldsByName.get(name)
-    if (!field || field.read_only === true || field.field_read_only === true) {
+    const field = fieldFor(name)
+    if (!canCreate(field)) {
       throw new ZohoSyncError('zoho_layout_configuration', true)
     }
     return field
   }
 
-  const externalField = mustHave(config.externalIdField)
-  if (!isUniqueField(externalField)) throw new ZohoSyncError('zoho_layout_configuration', true)
   mustHave('Mobile')
-  const sourceField = mustHave('Lead_Source')
   mustHave('Description')
   mustHave('Last_Name')
-  mustHave('Email')
-  const websiteSource = picklistValues(sourceField).includes(config.leadSourceValue)
-  if (!websiteSource) throw new ZohoSyncError('zoho_layout_configuration', true)
 
   const fullName = enquiry.full_name.trim()
   const nameParts = fullName.split(/\s+/).filter(Boolean)
@@ -251,37 +302,62 @@ export function mapEnquiryToZohoLead(
   }
 
   const lead: Record<string, unknown> = {
-    Last_Name: nameParts.length > 1 ? nameParts.slice(1).join(' ') : fullName,
+    Last_Name: fullName,
     Mobile: enquiry.mobile_number,
     Description: createDescription(enquiry),
-    Lead_Source: config.leadSourceValue,
-    [config.externalIdField]: enquiry.id,
     Layout: { id: config.leadsLayoutId },
   }
-  const firstNameField = fieldsByName.get('First_Name')
-  if (nameParts.length > 1 && firstNameField) lead.First_Name = nameParts[0]
-  else if (firstNameField?.required) lead.First_Name = fullName
-  if (enquiry.email) lead.Email = enquiry.email
-
-  const companyField = fieldsByName.get('Company')
-  if (companyField?.required) lead.Company = 'Individual Traveller'
-
-  const statusField = fieldsByName.get('Lead_Status')
-  if (statusField) {
-    const allowedStatuses = picklistValues(statusField)
-    const desiredStatus = config.leadStatusValue ?? 'Not Contacted'
-    if (allowedStatuses.includes(desiredStatus)) {
-      lead.Lead_Status = desiredStatus
-    } else if (config.leadStatusValue || statusField.required) {
-      throw new ZohoSyncError('zoho_layout_configuration', true)
+  const firstNameField = fieldFor('First_Name')
+  if (firstNameField && canCreate(firstNameField)) {
+    if (nameParts.length > 1) {
+      lead.First_Name = nameParts[0]
+      lead.Last_Name = nameParts.slice(1).join(' ')
+    } else if (required(firstNameField)) {
+      lead.First_Name = fullName
     }
-  } else if (config.leadStatusValue) {
+  } else if (required(firstNameField)) {
+    throw new ZohoSyncError('zoho_layout_configuration', true)
+  }
+
+  if (enquiry.email) {
+    if (!canCreate(fieldFor('Email'))) throw new ZohoSyncError('zoho_layout_configuration', true)
+    lead.Email = enquiry.email
+  }
+
+  const companyField = fieldFor('Company')
+  if (required(companyField)) {
+    if (!canCreate(companyField)) throw new ZohoSyncError('zoho_layout_configuration', true)
+    lead.Company = 'Individual Traveller'
+  }
+
+  const sourceField = fieldFor('Lead_Source')
+  if (sourceField && canCreate(sourceField) && picklistValues(sourceField).includes('Website')) {
+    lead.Lead_Source = 'Website'
+  } else if (required(sourceField)) {
+    throw new ZohoSyncError('zoho_layout_configuration', true)
+  }
+
+  const statusField = fieldFor('Lead_Status')
+  if (statusField && canCreate(statusField) && picklistValues(statusField).includes('Not Contacted')) {
+    lead.Lead_Status = 'Not Contacted'
+  } else if (required(statusField)) {
     throw new ZohoSyncError('zoho_layout_configuration', true)
   }
 
   const mappedFields = new Set(Object.keys(lead).filter((key) => key !== 'Layout'))
-  if (fields.some((field) => field.required
-    && (field.read_only === true || field.field_read_only === true || !mappedFields.has(normalizedFieldName(field))))) {
+  const allFieldsByName = new Map(
+    fieldsMetadata
+      .filter((field) => normalizedFieldName(field).length > 0)
+      .map((field) => [normalizedFieldName(field), field]),
+  )
+  for (const field of layoutFields) {
+    const name = normalizedFieldName(field)
+    allFieldsByName.set(name, combineFieldMetadata(allFieldsByName.get(name), field)!)
+  }
+  if ([...allFieldsByName.entries()].some(([name, field]) => (
+    required(field)
+    && (!layoutFieldsByName.has(name) || !canCreate(field) || !mappedFields.has(name))
+  ))) {
     throw new ZohoSyncError('zoho_layout_configuration', true)
   }
   return lead
@@ -289,7 +365,8 @@ export function mapEnquiryToZohoLead(
 
 export function validateZohoLayout(
   layout: ZohoLeadLayout,
-  config: Pick<ZohoSyncConfig, 'leadsLayoutId' | 'leadSourceValue' | 'leadStatusValue' | 'externalIdField'>,
+  fieldsMetadata: ZohoLeadField[],
+  config: Pick<ZohoSyncConfig, 'leadsLayoutId'>,
 ) {
   mapEnquiryToZohoLead({
     id: '00000000-0000-4000-8000-000000000001',
@@ -303,7 +380,7 @@ export function validateZohoLayout(
     enquiry_source: 'contact_page',
     created_at: '2099-01-01T00:00:00.000Z',
     crm_attempt_count: 0,
-  }, layout, config)
+  }, layout, fieldsMetadata, config)
 }
 
 export function calculateRetryAt(attemptCount: number, now = Date.now(), random = Math.random) {
@@ -320,6 +397,39 @@ export function createZohoSyncHandler(dependencies: {
   random?: () => number
 }) {
   const { config, store, zoho } = dependencies
+
+  async function loadZohoMetadata() {
+    const accessToken = await zoho.refreshAccessToken()
+    const [layouts, fields] = await Promise.all([
+      zoho.getLeadLayouts(accessToken),
+      zoho.getLeadFields(accessToken),
+    ])
+    let layout = layouts.find((candidate) => candidate.id === config.leadsLayoutId)
+    if (!layout) throw new ZohoSyncError('zoho_layout_configuration', true)
+    if (!hasCompleteLayoutFields(layout)) {
+      layout = await zoho.getLeadLayout(accessToken, config.leadsLayoutId)
+    }
+    validateZohoLayout(layout, fields, config)
+    return { accessToken, layout, fields }
+  }
+
+  async function failClaimedEnquiry(
+    enquiry: ZohoEnquiry,
+    claimToken: string,
+    failure: ZohoSyncError,
+  ) {
+    const terminal = failure.permanent || enquiry.crm_attempt_count >= ZOHO_MAX_ATTEMPTS
+    const saved = await store.markFailed({
+      enquiryId: enquiry.id,
+      claimToken,
+      errorCode: failure.code,
+      permanent: terminal,
+      nextAttemptAt: terminal
+        ? null
+        : calculateRetryAt(enquiry.crm_attempt_count, dependencies.now?.() ?? Date.now(), dependencies.random),
+    })
+    return { saved, terminal }
+  }
 
   return async (request: Request): Promise<Response> => {
     if (request.method !== 'POST') return jsonResponse({ error: 'method_not_allowed' }, 405)
@@ -338,35 +448,21 @@ export function createZohoSyncHandler(dependencies: {
     const parsed = parseRequest(body)
     if (!parsed) return jsonResponse({ error: 'invalid_request' }, 400)
 
-    if (parsed.mode === 'batch') {
-      if (!config.allowBatch || !config.createdAfter) {
-        return jsonResponse({ error: 'batch_sync_disabled' }, 403)
-      }
-    } else if (parsed.enquiryIds?.some((id) => !config.allowedEnquiryIds.has(id))) {
+    if (parsed.mode === 'batch') return jsonResponse({ error: 'batch_sync_disabled' }, 403)
+    if (parsed.enquiryIds.some((id) => !config.allowedEnquiryIds.has(id))) {
       return jsonResponse({ error: 'enquiry_id_not_allowlisted' }, 403)
-    }
-
-    let accessToken: string
-    let layout: ZohoLeadLayout | undefined
-    try {
-      accessToken = await zoho.refreshAccessToken()
-      const layouts = await zoho.getLeadLayouts(accessToken)
-      layout = layouts.find((candidate) => candidate.id === config.leadsLayoutId)
-      if (!layout) return jsonResponse({ error: 'zoho_layout_unavailable' }, 503)
-      validateZohoLayout(layout, config)
-    } catch {
-      return jsonResponse({ error: 'zoho_preflight_failed' }, 503)
     }
 
     if (parsed.mode === 'dry_run') {
       try {
+        const { layout, fields } = await loadZohoMetadata()
         const enquiries = await store.getPendingEnquiries(parsed.enquiryIds!)
         if (enquiries.length !== parsed.enquiryIds!.length) {
           return jsonResponse({ error: 'selected_enquiries_unavailable' }, 404)
         }
         const results = enquiries.map((enquiry) => {
           try {
-            const lead = mapEnquiryToZohoLead(enquiry, layout!, config)
+            const lead = mapEnquiryToZohoLead(enquiry, layout, fields, config)
             return {
               enquiryId: enquiry.id,
               ready: true,
@@ -388,39 +484,81 @@ export function createZohoSyncHandler(dependencies: {
     try {
       claimed = await store.claimPending({
         claimToken,
-        enquiryIds: parsed.mode === 'batch' ? null : parsed.enquiryIds,
-        createdAfter: parsed.mode === 'batch' ? config.createdAfter : null,
+        enquiryIds: parsed.enquiryIds,
         limit: parsed.limit,
       })
     } catch {
       return jsonResponse({ error: 'enquiry_claim_failed' }, 503)
     }
 
+    if (claimed.length === 0) {
+      return jsonResponse({
+        accepted: true,
+        mode: parsed.mode,
+        claimed: 0,
+        synced: 0,
+        retrying: 0,
+        failed: 0,
+        unresolved: 0,
+        manualReconciliationRequired: 0,
+      }, 200)
+    }
+
+    let accessToken: string
+    let layout: ZohoLeadLayout
+    let fields: ZohoLeadField[]
+    try {
+      ({ accessToken, layout, fields } = await loadZohoMetadata())
+    } catch (error) {
+      const failure = error instanceof ZohoSyncError
+        ? error
+        : new ZohoSyncError('zoho_network_error', false)
+      let retrying = 0
+      let failed = 0
+      let unresolved = 0
+      let manualReconciliationRequired = 0
+      for (const enquiry of claimed) {
+        try {
+          const result = await failClaimedEnquiry(enquiry, claimToken, failure)
+          if (!result.saved) {
+            unresolved += 1
+            manualReconciliationRequired += 1
+          } else if (result.terminal) {
+            failed += 1
+          } else {
+            retrying += 1
+          }
+        } catch {
+          unresolved += 1
+          manualReconciliationRequired += 1
+        }
+      }
+      return jsonResponse({
+        error: 'zoho_preflight_failed',
+        claimed: claimed.length,
+        retrying,
+        failed,
+        unresolved,
+        manualReconciliationRequired,
+      }, 503)
+    }
+
     let synced = 0
     let retrying = 0
     let failed = 0
     let unresolved = 0
+    let manualReconciliationRequired = 0
     for (const enquiry of claimed) {
       let zohoLeadId: string
+      let lead: Record<string, unknown>
       try {
-        const lead = mapEnquiryToZohoLead(enquiry, layout, config)
-        zohoLeadId = await zoho.upsertLead(accessToken, config.leadsLayoutId, config.externalIdField, lead)
-        if (!ZOHO_ID_PATTERN.test(zohoLeadId)) throw new ZohoSyncError('zoho_response_unconfirmed', false)
+        lead = mapEnquiryToZohoLead(enquiry, layout, fields, config)
       } catch (error) {
         const failure = error instanceof ZohoSyncError
           ? error
-          : new ZohoSyncError('zoho_network_error', false)
-        const terminal = failure.permanent || enquiry.crm_attempt_count >= ZOHO_MAX_ATTEMPTS
+          : new ZohoSyncError('zoho_invalid_lead_data', true)
         try {
-          const saved = await store.markFailed({
-            enquiryId: enquiry.id,
-            claimToken,
-            errorCode: failure.code,
-            permanent: terminal,
-            nextAttemptAt: terminal
-              ? null
-              : calculateRetryAt(enquiry.crm_attempt_count, dependencies.now?.() ?? Date.now(), dependencies.random),
-          })
+          const { saved, terminal } = await failClaimedEnquiry(enquiry, claimToken, failure)
           if (!saved) unresolved += 1
           else if (terminal) failed += 1
           else retrying += 1
@@ -431,11 +569,45 @@ export function createZohoSyncHandler(dependencies: {
       }
 
       try {
-        const saved = await store.markSynced({ enquiryId: enquiry.id, claimToken, zohoLeadId })
-        if (saved) synced += 1
-        else unresolved += 1
+        const started = await store.markCreationStarted({ enquiryId: enquiry.id, claimToken })
+        if (!started) {
+          unresolved += 1
+          continue
+        }
       } catch {
         unresolved += 1
+        continue
+      }
+
+      try {
+        zohoLeadId = await zoho.createLead(accessToken, lead)
+      } catch (error) {
+        const failure = classifyLeadCreateFailure(error)
+        try {
+          const { saved, terminal } = await failClaimedEnquiry(enquiry, claimToken, failure)
+          if (!saved) unresolved += 1
+          else if (terminal) failed += 1
+          else retrying += 1
+          if (failure.code === 'zoho_response_unconfirmed') {
+            manualReconciliationRequired += 1
+          }
+        } catch {
+          unresolved += 1
+          if (failure.code === 'zoho_response_unconfirmed') manualReconciliationRequired += 1
+        }
+        continue
+      }
+
+      try {
+        const saved = await store.markSynced({ enquiryId: enquiry.id, claimToken, zohoLeadId })
+        if (saved) synced += 1
+        else {
+          unresolved += 1
+          manualReconciliationRequired += 1
+        }
+      } catch {
+        unresolved += 1
+        manualReconciliationRequired += 1
       }
     }
 
@@ -447,6 +619,7 @@ export function createZohoSyncHandler(dependencies: {
       retrying,
       failed,
       unresolved,
+      manualReconciliationRequired,
     }, 200)
   }
 }
