@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import {
   ArrowRight,
+  CalendarDays,
+  Check,
   ChevronLeft,
   ChevronRight,
   ChevronDown,
@@ -10,6 +12,7 @@ import {
   Mail,
   MapPin,
   MessageCircle,
+  Minus,
   Menu,
   Pause,
   Phone,
@@ -32,6 +35,7 @@ import 'swiper/css/pagination'
 import {
   BrowserRouter,
   Link,
+  Navigate,
   NavLink,
   Route,
   Routes,
@@ -46,6 +50,7 @@ import { packages as packageImageFallbacks } from './data/packages'
 import { testimonials } from './data/testimonials'
 import horizontalLogo from './assets/tramper-logo-horizontal.png'
 import AdminApp from './admin/AdminApp'
+import { parseTextEntries } from './services/packageDetails'
 import {
   getDestinationBySlug,
   getFeaturedPackages,
@@ -359,7 +364,7 @@ function Hero() {
         <p>Discover extraordinary destinations, unforgettable journeys and adventures worth remembering.</p>
         <div className="hero-actions">
           <Link className="button" to="/packages">Explore packages <ArrowRight size={17} /></Link>
-          <Link className="button button-outline-light" to="/about">About TRAMPER <ArrowRight size={17} /></Link>
+          <Link className="button button-outline-light" to="/#about">About TRAMPER <ArrowRight size={17} /></Link>
         </div>
       </div>
       <div className="hero-scroll"><span>Scroll to explore</span><ChevronDown size={18} /></div>
@@ -490,14 +495,20 @@ function Benefits() {
   return <section className="section benefits-section" ref={sectionRef}><div className="container"><SectionHeading eyebrow="WHY TRAMPER" title={<>Why Travel With <em>TRAMPER?</em></>} copy="Thoughtful journeys, personal assistance and experiences worth remembering." /><div className="benefit-grid">{benefits.map(([Icon, title, copy]) => <article className="benefit-card" key={title}><span className="benefit-icon"><Icon size={25} strokeWidth={1.7} /></span><h3>{title}</h3><p>{copy}</p></article>)}</div></div></section>
 }
 
-function DestinationCard({ item, explore = false }) {
+function getDestinationCardContent(item) {
   const fallback = destinationImageFallbacks.find((destination) => (
     destinationNameToSlug(destination.name) === item.slug
     || destination.name.toLocaleLowerCase() === item.name.toLocaleLowerCase()
   ))
-  const image = item.image || fallback?.image
-  const region = item.region || fallback?.region
-  const tagline = item.tagline || item.description || fallback?.tagline
+  return {
+    image: item.image || fallback?.image,
+    region: item.region || fallback?.region,
+    tagline: item.tagline || item.description || fallback?.tagline,
+  }
+}
+
+function DestinationCard({ item, explore = false }) {
+  const { image, region, tagline } = getDestinationCardContent(item)
 
   return (
     <Link
@@ -515,13 +526,43 @@ function DestinationCard({ item, explore = false }) {
   )
 }
 
+function FeaturedDestinationCard({ item }) {
+  const [imageError, setImageError] = useState(false)
+  const { image, region, tagline } = getDestinationCardContent(item)
+  const destinationPath = `/destinations/${item.slug || destinationNameToSlug(item.name)}`
+
+  return (
+    <article className={`destination-card destination-carousel-card${!image || imageError ? ' destination-card-empty' : ''}`}>
+      {image && !imageError && (
+        <Link className="destination-card-image" to={destinationPath} aria-label={`View ${item.name} destination`}>
+          <img
+            src={image}
+            alt=""
+            width="960"
+            height="640"
+            loading="lazy"
+            decoding="async"
+            onError={() => setImageError(true)}
+          />
+        </Link>
+      )}
+      <div>
+        {region && <span>{region}</span>}
+        <h3><Link to={destinationPath}>{item.name}</Link></h3>
+        {tagline && <p>{tagline}</p>}
+        <Link className="destination-explore-link" to={destinationPath}>
+          Explore Packages <ArrowRight size={14} aria-hidden="true" />
+        </Link>
+      </div>
+    </article>
+  )
+}
+
 function Destinations() {
   const [items, setItems] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
-  const sectionRef = useRef(null)
-  const trackRef = useRef(null)
 
   useEffect(() => {
     let active = true
@@ -547,99 +588,51 @@ function Destinations() {
     setAttempt((value) => value + 1)
   }
 
-  useGSAP(() => {
-    const track = trackRef.current
-    const section = sectionRef.current
-    if (!track || !section || !items.length) return
-
-    let tween
-    let frame = 0
-    let resizeObserver
-    const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)')
-    const mobileBreakpoint = window.matchMedia('(max-width: 1024px)')
-
-    const clearTween = () => {
-      tween?.scrollTrigger?.kill()
-      tween?.kill()
-      tween = null
-      ScrollTrigger.getById('destination-pin')?.kill()
-    }
-
-    const build = () => {
-      clearTween()
-      if (motionPreference.matches || mobileBreakpoint.matches) {
-        ScrollTrigger.refresh()
-        return
-      }
-
-      const distance = Math.max(0, track.scrollWidth - window.innerWidth)
-      if (distance <= 8) return
-
-      tween = gsap.to(track, {
-        x: -distance,
-        ease: 'none',
-        scrollTrigger: {
-          id: 'destination-pin',
-          trigger: section,
-          start: 'top top',
-          end: () => `+=${Math.max(0, track.scrollWidth - window.innerWidth) + 180}`,
-          pin: true,
-          scrub: 0.8,
-          invalidateOnRefresh: true,
-        },
-      })
-      ScrollTrigger.refresh()
-    }
-
-    const scheduleBuild = () => {
-      if (frame) cancelAnimationFrame(frame)
-      frame = requestAnimationFrame(() => {
-        frame = 0
-        build()
-      })
-    }
-    const images = [...track.querySelectorAll('img')]
-    images.forEach((image) => {
-      image.addEventListener('load', scheduleBuild)
-      image.addEventListener('error', scheduleBuild)
-    })
-    if (typeof ResizeObserver !== 'undefined') {
-      resizeObserver = new ResizeObserver(scheduleBuild)
-      resizeObserver.observe(track)
-    }
-    window.addEventListener('resize', scheduleBuild)
-    motionPreference.addEventListener?.('change', scheduleBuild)
-    mobileBreakpoint.addEventListener?.('change', scheduleBuild)
-    scheduleBuild()
-
-    return () => {
-      if (frame) cancelAnimationFrame(frame)
-      window.removeEventListener('resize', scheduleBuild)
-      motionPreference.removeEventListener?.('change', scheduleBuild)
-      mobileBreakpoint.removeEventListener?.('change', scheduleBuild)
-      images.forEach((image) => {
-        image.removeEventListener('load', scheduleBuild)
-        image.removeEventListener('error', scheduleBuild)
-      })
-      resizeObserver?.disconnect()
-      clearTween()
-    }
-  }, { scope: sectionRef, dependencies: [items], revertOnUpdate: true })
-
   return (
-    <section className="section destinations-section" ref={sectionRef}>
+    <section className="section destinations-section">
       <div className="destination-heading-wrap"><div className="container"><SectionHeading eyebrow="FIND YOUR HORIZON" title={<>Where Will You <em>Go Next?</em></>} /></div></div>
       {loading ? <div className="container"><p className="empty-content" role="status">Loading destinations…</p></div>
         : error ? <div className="container"><p className="empty-content" role="alert">{error} <button type="button" className="text-link" onClick={retry}>Retry</button></p></div>
-          : items.length ? <>
-            <div className="destination-mobile">
-              <Swiper modules={[Navigation, Pagination, A11y, Keyboard]} slidesPerView={1.08} spaceBetween={12} navigation={{ nextEl: '.destination-next', prevEl: '.destination-prev' }} pagination={{ clickable: true, el: '.destination-pagination' }} keyboard={{ enabled: true }}>
-                {items.map((item) => <SwiperSlide key={item.id}><DestinationCard item={item} /></SwiperSlide>)}
-              </Swiper>
-              <div className="carousel-controls destination-controls"><div className="destination-pagination" />{items.length > 1 && <div className="carousel-arrows"><button className="carousel-arrow destination-prev" aria-label="Previous destination"><ChevronLeft size={18} /></button><button className="carousel-arrow destination-next" aria-label="Next destination"><ChevronRight size={18} /></button></div>}</div>
-            </div>
-            <div className="destination-desktop"><div className="destination-track" ref={trackRef}>{items.map((item) => <DestinationCard item={item} key={item.id} />)}</div></div>
-          </> : <div className="container"><p className="empty-content" role="status">No published destinations are currently available.</p></div>}
+          : items.length ? <div className="container destination-carousel-shell">
+            <Swiper
+              className="destination-carousel"
+              role="region"
+              aria-label="Featured destinations"
+              modules={[Navigation, A11y, Keyboard]}
+              slidesPerView={1}
+              spaceBetween={12}
+              breakpoints={{
+                681: { slidesPerView: 2, spaceBetween: 16 },
+                1024: { slidesPerView: 3, spaceBetween: 18 },
+              }}
+              navigation={{
+                prevEl: '.featured-destination-prev',
+                nextEl: '.featured-destination-next',
+              }}
+              keyboard={{ enabled: true, onlyInViewport: true }}
+              a11y={{ enabled: true, prevSlideMessage: 'Previous destination', nextSlideMessage: 'Next destination' }}
+              watchOverflow
+              speed={350}
+            >
+              {items.map((item) => (
+                <SwiperSlide key={item.id}>
+                  <FeaturedDestinationCard item={item} />
+                </SwiperSlide>
+              ))}
+            </Swiper>
+            {items.length > 1 && (
+              <div className="carousel-controls destination-carousel-controls">
+                <div className="carousel-arrows">
+                  <button className="carousel-arrow featured-destination-prev" type="button" aria-label="Previous destinations">
+                    <ChevronLeft size={18} />
+                  </button>
+                  <button className="carousel-arrow featured-destination-next" type="button" aria-label="Next destinations">
+                    <ChevronRight size={18} />
+                  </button>
+                </div>
+              </div>
+            )}
+          </div> : <div className="container"><p className="empty-content" role="status">No published destinations are currently available.</p></div>}
     </section>
   )
 }
@@ -665,7 +658,29 @@ function AboutPreview() {
     }
   }, { scope: sectionRef })
 
-  return <section className="section section-cream" ref={sectionRef}><div className="container about-preview"><div className="about-image"><img src="https://images.unsplash.com/photo-1527631746610-bca00a040d60?auto=format&fit=crop&w=1400&q=85" alt="Travellers walking through a mountain landscape" loading="lazy" /><span className="about-image-label">Journey beyond the ordinary</span></div><div className="about-copy"><SectionHeading eyebrow="THE TRAMPER WAY" title="More Than Just Travel" copy="TRAMPER India is a placeholder for a considered travel company helping curious people find their next perspective. Official company information will be added here." /><ul className="about-highlights"><li>Thoughtfully planned journeys</li><li>Curiosity-led local experiences</li><li>Personal assistance throughout</li></ul><Link className="button button-dark" to="/about">Learn more <ArrowRight size={17} /></Link></div></div></section>
+  return (
+    <section className="section section-cream" id="about" ref={sectionRef}>
+      <div className="container about-preview">
+        <div className="about-image">
+          <img src="https://images.unsplash.com/photo-1527631746610-bca00a040d60?auto=format&fit=crop&w=1400&q=85" alt="Travellers walking through a mountain landscape" loading="lazy" />
+          <span className="about-image-label">Journey beyond the ordinary</span>
+        </div>
+        <div className="about-copy">
+          <SectionHeading
+            eyebrow="ABOUT TRAMPER INDIA"
+            title="More Than Just Travel"
+            copy="TRAMPER India brings destinations, curated packages, and trip details together to help you explore and plan your next journey."
+          />
+          <ul className="about-highlights">
+            <li>Explore destinations</li>
+            <li>Browse curated packages</li>
+            <li>Review itineraries and package details</li>
+          </ul>
+          <Link className="button button-dark" to="/packages">Explore packages <ArrowRight size={17} /></Link>
+        </div>
+      </div>
+    </section>
+  )
 }
 
 function Gallery() {
@@ -840,16 +855,57 @@ function Footer() {
 }
 
 function Home() {
+  const location = useLocation()
+
+  useEffect(() => {
+    if (location.pathname !== '/' || location.hash !== '#about') return undefined
+
+    const aboutSection = document.getElementById('about')
+    if (!aboutSection) return undefined
+
+    let observer
+    let settleTimer
+    let maxTimer
+    const stopTracking = () => {
+      observer?.disconnect()
+      window.clearTimeout(settleTimer)
+      window.clearTimeout(maxTimer)
+      window.removeEventListener('wheel', stopTracking)
+      window.removeEventListener('touchstart', stopTracking)
+      window.removeEventListener('pointerdown', stopTracking)
+      window.removeEventListener('keydown', stopTracking)
+    }
+    const scrollToAbout = () => aboutSection.scrollIntoView({ block: 'start' })
+    const frame = window.requestAnimationFrame(() => {
+      scrollToAbout()
+      if (typeof ResizeObserver === 'undefined') return
+
+      observer = new ResizeObserver(() => {
+        scrollToAbout()
+        window.clearTimeout(settleTimer)
+        settleTimer = window.setTimeout(stopTracking, 1000)
+      })
+      for (let section = aboutSection.previousElementSibling; section; section = section.previousElementSibling) {
+        observer.observe(section)
+      }
+      settleTimer = window.setTimeout(stopTracking, 1000)
+      maxTimer = window.setTimeout(stopTracking, 6000)
+      window.addEventListener('wheel', stopTracking, { once: true, passive: true })
+      window.addEventListener('touchstart', stopTracking, { once: true, passive: true })
+      window.addEventListener('pointerdown', stopTracking, { once: true })
+      window.addEventListener('keydown', stopTracking, { once: true })
+    })
+    return () => {
+      window.cancelAnimationFrame(frame)
+      stopTracking()
+    }
+  }, [location.hash, location.key, location.pathname])
+
   return <><Header /><main><Hero /><FeaturedPackages /><Benefits /><Destinations /><AboutPreview /><Gallery /><Testimonials /><Enquiry /></main><Footer /></>
 }
 
 function StarterPage({ title, eyebrow, copy }) {
   return <><Header /><main className="starter-page container"><span className="eyebrow">{eyebrow}</span><h1>{title}</h1><p>{copy}</p><Link className="button" to="/">Back home <ArrowRight size={17} /></Link></main><Footer /></>
-}
-
-function AboutPage() {
-  const { settings } = usePublicCompanySettings()
-  return <StarterPage eyebrow="OUR STORY" title={`About ${settings.companyName || company.name}`} copy="Official company story and values will be added here." />
 }
 
 function ContactPage() {
@@ -1025,7 +1081,6 @@ function PackageDetailsPage() {
   const [attempt, setAttempt] = useState(0)
   const [loadedSlug, setLoadedSlug] = useState('')
   const [openItineraryDay, setOpenItineraryDay] = useState(0)
-
   useEffect(() => {
     let active = true
     getPackageBySlug(slug)
@@ -1067,15 +1122,61 @@ function PackageDetailsPage() {
 
   const image = packageImageSource(item)
   const heroBackground = image ? `url("${image}")` : 'linear-gradient(135deg, #6d5948, #241a13)'
+  const pricingTerms = parseTextEntries(item.pricingTerms)
+  const pricingTermLines = new Set(pricingTerms)
+  const travelNotes = item.notes.filter((note) => !pricingTermLines.has(note))
+  const enquiryState = {
+    source: 'package_detail',
+    packageId: item.id,
+    packageSlug: item.slug,
+  }
+  const durationLabel = `${item.durationDays ?? '—'} days / ${item.durationNights ?? '—'} nights`
+  const startingPrice = item.price === null ? 'Price on request' : item.startingPrice
 
   return (
     <>
       <Header />
       <main className="package-detail-page">
         <section className="package-detail-hero" style={{ '--detail-image': heroBackground }}>
-          <div className="container"><span className="eyebrow light">{item.destination}{item.category ? ` · ${item.category}` : ''}</span><h1>{item.name}</h1>{item.shortDescription && <p>{item.shortDescription}</p>}</div>
+          <div className="container package-detail-hero-content">
+            <span className="eyebrow light">{item.destination}{item.category ? ` · ${item.category}` : ''}</span>
+            <h1>{item.name}</h1>
+            {item.shortDescription && <p>{item.shortDescription}</p>}
+            <div className="package-hero-facts">
+              <span><CalendarDays size={16} aria-hidden="true" />{durationLabel}</span>
+              <span><strong>Starting from</strong> {startingPrice}{item.priceBasis ? ` · ${item.priceBasis}` : ''}</span>
+            </div>
+            <Link className="button package-hero-cta" to="/contact" state={{ enquiry: enquiryState }}>Enquire now <ArrowRight size={16} /></Link>
+          </div>
         </section>
-        <section className="section"><div className="container detail-layout"><article><span className="eyebrow">ABOUT THIS JOURNEY</span><h2>Experience {item.destination}</h2><p>{item.detailedDescription || item.shortDescription}</p>{item.destinationSlug && <Link className="text-link" to={`/destinations/${item.destinationSlug}`}>Explore {item.destination} <ArrowRight size={15} /></Link>}</article><aside><span>Starting from</span><strong>{item.startingPrice}</strong><small>{item.durationDays ?? '—'} days / {item.durationNights ?? '—'} nights{item.priceBasis ? ` · ${item.priceBasis}` : ''}</small><Link className="button" to="/contact" state={{ enquiry: { source: 'package_detail', packageId: item.id, packageSlug: item.slug } }}>Enquire now <ArrowRight size={16} /></Link></aside></div></section>
+        <section className="section package-about-section">
+          <div className="container package-overview-layout">
+            <article className="package-about-copy">
+              <span className="eyebrow">ABOUT THIS JOURNEY</span>
+              <h2>Experience {item.destination}</h2>
+              <p>{item.detailedDescription || item.shortDescription}</p>
+              <ul className="package-journey-highlights" aria-label="Package highlights">
+                {item.destination && <li><MapPin size={16} aria-hidden="true" /><span><strong>Destination</strong>{item.destination}</span></li>}
+                {item.category && <li><Compass size={16} aria-hidden="true" /><span><strong>Category</strong>{item.category}</span></li>}
+                {(item.durationDays || item.durationNights !== null) && <li><CalendarDays size={16} aria-hidden="true" /><span><strong>Duration</strong>{durationLabel}</span></li>}
+              </ul>
+              {item.destinationSlug && <Link className="text-link" to={`/destinations/${item.destinationSlug}`}>Explore {item.destination} <ArrowRight size={15} /></Link>}
+            </article>
+            <aside className="package-price-card" aria-label="Package pricing">
+              <span className="package-price-label">Starting from</span>
+              <strong className="package-price">{startingPrice}</strong>
+              <div className="package-price-facts">
+                <span><small>Duration</small>{durationLabel}</span>
+                {item.priceBasis && <span><small>Price basis</small>{item.priceBasis}</span>}
+              </div>
+              <Link className="button" to="/contact" state={{ enquiry: enquiryState }}>Enquire now <ArrowRight size={16} /></Link>
+              {pricingTerms.length > 0 && <article className="package-pricing-terms">
+                <span className="eyebrow">PRICING &amp; BOOKING TERMS</span>
+                <ul>{pricingTerms.map((term, index) => <li key={`${term}-${index}`}>{term}</li>)}</ul>
+              </article>}
+            </aside>
+          </div>
+        </section>
         {item.itinerary.length > 0 && (
           <section className="section package-itinerary-section">
             <div className="container">
@@ -1124,9 +1225,14 @@ function PackageDetailsPage() {
           </section>
         )}
         {item.galleryImages.length > 0 && <section className="section package-gallery-section"><div className="container"><SectionHeading eyebrow="IN PICTURES" title={<>Journey <em>Gallery</em></>} /><div className="package-detail-gallery">{item.galleryImages.map((photo) => <img key={photo.cloudinary_public_id || photo.secure_url} src={photo.secure_url} alt={photo.alt_text || item.name} loading="lazy" />)}</div></div></section>}
+        {travelNotes.length > 0 && <section className="section package-notes-section"><div className="container package-notes-card">
+          <span className="eyebrow">IMPORTANT TRAVEL INFORMATION</span>
+          <h2>Before you travel</h2>
+          <ul>{travelNotes.map((note, index) => <li key={`${note}-${index}`}>{note}</li>)}</ul>
+        </div></section>}
         {(item.inclusions.length > 0 || item.exclusions.length > 0) && <section className="section package-inclusions-section"><div className="container package-detail-lists">
-          {item.inclusions.length > 0 && <article><span className="eyebrow">WHAT'S INCLUDED</span><ul>{item.inclusions.map((entry, index) => <li key={`${entry}-${index}`}>{entry}</li>)}</ul></article>}
-          {item.exclusions.length > 0 && <article><span className="eyebrow">NOT INCLUDED</span><ul>{item.exclusions.map((entry, index) => <li key={`${entry}-${index}`}>{entry}</li>)}</ul></article>}
+          {item.inclusions.length > 0 && <article><span className="eyebrow">WHAT'S INCLUDED</span><ul className="package-inclusion-list">{item.inclusions.map((entry, index) => <li key={`${entry}-${index}`}><Check size={17} aria-hidden="true" /><span>{entry}</span></li>)}</ul></article>}
+          {item.exclusions.length > 0 && <article><span className="eyebrow">NOT INCLUDED</span><ul className="package-exclusion-list">{item.exclusions.map((entry, index) => <li key={`${entry}-${index}`}><Minus size={17} aria-hidden="true" /><span>{entry}</span></li>)}</ul></article>}
         </div></section>}
       </main>
       <Footer />
@@ -1303,7 +1409,7 @@ function App() {
     <Route path="/packages/:slug" element={<PackageDetailsPage />} />
     <Route path="/destinations" element={<DestinationsPage />} />
     <Route path="/destinations/:slug" element={<DestinationDetailPage />} />
-    <Route path="/about" element={<AboutPage />} />
+    <Route path="/about" element={<Navigate to="/#about" replace />} />
     <Route path="/gallery" element={<GalleryPage />} />
     <Route path="/contact" element={<ContactPage />} />
     <Route path="/privacy" element={<StarterPage eyebrow="TRAMPER INDIA" title="Privacy policy" copy="Policy content will be supplied before launch." />} />

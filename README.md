@@ -20,6 +20,7 @@ TRAMPER India is a React website for discovering travel packages and destination
 
 - Responsive public travel site with shared navigation, search, footer, and reusable cards.
 - Published package and destination listings, detail pages, and package search.
+- Package detail pages with pricing terms, travel notes, itinerary, inclusions, and exclusions.
 - Seven-field customer enquiry form with frontend/server validation, verified package prefill, Turnstile verification, idempotent Supabase storage, and review-only source for a separate Zoho sync worker.
 - Gallery with published image content and a keyboard-operable lightbox.
 - Company contact details, social links, and homepage hero settings loaded from Supabase, with local content and media fallbacks where implemented.
@@ -37,10 +38,10 @@ TRAMPER India is a React website for discovering travel packages and destination
 | --- | --- |
 | `/` | Homepage: hero, featured packages, benefits, destinations, about preview, Gallery, testimonials, enquiry links, and footer |
 | `/packages` | Published package catalogue and search results |
-| `/packages/:slug` | Package details, itinerary, images, inclusions, and exclusions |
+| `/packages/:slug` | Package details, itinerary, images, pricing terms, travel notes, inclusions, and exclusions |
 | `/destinations` | Published destination catalogue |
 | `/destinations/:slug` | Destination details and associated published packages |
-| `/about` | About page |
+| `/about` | Legacy URL; redirects to the About section on the Home page |
 | `/gallery` | Published Gallery and image lightbox |
 | `/contact` | Customer enquiry form and company contact details |
 | `/privacy` | Privacy-policy placeholder; provide approved policy text before launch |
@@ -88,6 +89,8 @@ The admin area lives under `/admin` and requires an authenticated user with admi
 | `/admin/settings` | Company profile and homepage hero media |
 
 Admin data access is implemented in the `src/admin` and `src/services` modules and is subject to Supabase authorization and RLS. Hiding an admin link in the UI is not an authorization control.
+
+The package details page and Admin Panel use the existing production schema. Preferred departure dates are postponed; there is no public departure calendar, admin date editor, date query, or date prefill in the active application. The optional Expected Travel Date field remains available on the enquiry form.
 
 ## Technology
 
@@ -202,8 +205,11 @@ Migration files currently included:
 - `20261210020000_gallery_safe_deletion.sql` - guarded Gallery cleanup jobs, reference checks, and retry operations.
 - `20261210030000_customer_enquiries.sql` - private rate-limit storage, RLS-protected enquiries, admin read policy, and server-only rate-limit RPC.
 - `20261211010000_zoho_crm_sync.sql` - pending server-only Zoho worker leases, durable create-state transitions, retry scheduling, and operator-only reconciliation RPC.
+- `20261212010000_package_departures_and_optimistic_saves.sql` - postponed departure-date and optimistic-save work, retained as inactive source only; it has not been applied.
 
 The migration files are source, not a deployment mechanism. Apply them only through the approved workflow for the target project and in the required order. In particular, review the safe Gallery deletion migration against the live schema before deploying the matching deletion function. Hero video support also requires its reviewed migration, configured secrets, and explicitly deployed Edge Functions.
+
+The postponed package-departures migration is not required by the current UI-only build. Do not apply it as part of this release; it remains a separate future-development artifact and requires a new compatibility review before use.
 
 ### Edge Functions
 
@@ -240,7 +246,7 @@ Check the production build:
 npm run build
 ```
 
-Tests cover public data services, admin authentication and data services, media handling, and package compatibility. Supabase Edge Function deployment and live database/Cloudinary behavior require validation in a configured environment; local unit tests do not deploy or validate those services.
+Tests cover public data services, admin authentication and data services, media handling, package compatibility, and multiline package-list parsing. Supabase Edge Function deployment and live database/Cloudinary behavior require validation in a configured environment; local unit tests do not deploy or validate those services.
 
 ## Security notes
 

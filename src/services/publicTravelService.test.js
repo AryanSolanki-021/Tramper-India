@@ -89,7 +89,10 @@ describe('public travel service', () => {
         featured: true,
         published: true,
         image: 'https://res.cloudinary.com/tramper/cover.jpg',
-        galleryImages: [expect.objectContaining({ secure_url: 'https://res.cloudinary.com/tramper/gallery.jpg' })],
+        galleryImages: [
+          expect.objectContaining({ secure_url: 'https://res.cloudinary.com/tramper/gallery.jpg' }),
+          expect.objectContaining({ secure_url: 'https://legacy.test/old-gallery.jpg', legacy: true }),
+        ],
       }),
     ])
     expect(packageQuery.eq).toHaveBeenCalledWith('status', 'published')
@@ -97,7 +100,7 @@ describe('public travel service', () => {
     expect(imageQuery.in).toHaveBeenCalledWith('package_id', ['package-uuid'])
   })
 
-  it('uses legacy image URLs only when a package has no package_images records', async () => {
+  it('preserves legacy cover and gallery URLs when persisted package images also exist', async () => {
     const packageRow = {
       id: 'package-uuid',
       name: 'Legacy package',
@@ -110,17 +113,64 @@ describe('public travel service', () => {
       destination: { id: 'destination-uuid', name: 'Goa', slug: 'goa', is_published: true },
     }
     const packageQuery = createQuery({ data: [packageRow], error: null })
-    const imageQuery = createQuery({ data: [], error: null })
+    const imageQuery = createQuery({
+      data: [{
+        package_id: 'package-uuid',
+        cloudinary_public_id: 'gallery-id',
+        secure_url: 'https://cdn.test/current-gallery.jpg',
+        alt_text: 'Current gallery image',
+        image_type: 'gallery',
+        sort_order: 0,
+      }],
+      error: null,
+    })
     supabaseMock.from.mockImplementation((table) => table === 'packages' ? packageQuery : imageQuery)
 
     const [item] = await getPublishedPackages()
     expect(item.image).toBe('https://legacy.test/cover.jpg')
     expect(item.galleryImages).toEqual([
       expect.objectContaining({
+        secure_url: 'https://cdn.test/current-gallery.jpg',
+      }),
+      expect.objectContaining({
         secure_url: 'https://legacy.test/gallery.jpg',
         legacy: true,
       }),
     ])
+  })
+
+  it('loads notes, pricing terms, and multiline list entries without querying departure data', async () => {
+    const packageRow = {
+      id: 'package-uuid',
+      name: 'Char Dham Yatra',
+      slug: 'char-dham-yatra-2027',
+      destination_id: 'destination-uuid',
+      inclusions: ['Hotel stay.\nBreakfast each day.'],
+      exclusions: ['Flights. Airport taxes.'],
+      notes: ['Carry valid photo identification.\nPack for changing weather.'],
+      pricing_terms: 'Prices are subject to confirmation.\nPayment terms apply.',
+      status: 'published',
+      is_featured: false,
+      destination: { id: 'destination-uuid', name: 'Uttarakhand', slug: 'uttarakhand', is_published: true },
+    }
+    const packageQuery = createQuery({ data: packageRow, error: null })
+    const imageQuery = createQuery({ data: [], error: null })
+    const itineraryQuery = createQuery({ data: [], error: null })
+    supabaseMock.from.mockImplementation((table) => {
+      if (table === 'packages') return packageQuery
+      if (table === 'package_images') return imageQuery
+      return itineraryQuery
+    })
+
+    const item = await getPackageBySlug(packageRow.slug)
+    expect(item).toEqual(expect.objectContaining({
+      inclusions: ['Hotel stay.', 'Breakfast each day.'],
+      exclusions: ['Flights. Airport taxes.'],
+      notes: ['Carry valid photo identification.', 'Pack for changing weather.'],
+      pricingTerms: packageRow.pricing_terms,
+    }))
+    expect(item).not.toHaveProperty('departures')
+    expect(supabaseMock.from).not.toHaveBeenCalledWith('package_departures')
   })
 
   it('filters destinations by publication and returns no data for a hidden package slug', async () => {

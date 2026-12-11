@@ -117,7 +117,13 @@ export async function fetchPackageWithItinerary(id) {
   const galleryImages = [...persistedGallery, ...legacyGallery]
     .sort((left, right) => left.sort_order - right.sort_order)
 
-  return { package: packageResult.data, itinerary: itineraryResult.data, images, coverImage, galleryImages }
+  return {
+    package: packageResult.data,
+    itinerary: itineraryResult.data,
+    images,
+    coverImage,
+    galleryImages,
+  }
 }
 
 export async function savePackageWithItinerary(packageId, input, itinerary) {

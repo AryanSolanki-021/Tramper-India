@@ -1,4 +1,5 @@
 import { supabase } from '../lib/supabase'
+import { parseTextEntries } from './packageDetails'
 
 const DESTINATION_COLUMNS = 'id, name, slug, description, cover_image_url, is_published, created_at'
 const PACKAGE_COLUMNS = [
@@ -41,10 +42,8 @@ function formatPrice(price) {
 
 function mapPackageRecord(record, imageRows = [], itinerary = []) {
   const destination = relatedDestination(record.destination)
-  const hasImageRows = imageRows.length > 0
-  const coverImage = hasImageRows
-    ? imageRows.find((image) => image.image_type === 'cover') || null
-    : record.cover_image_url
+  const coverImage = imageRows.find((image) => image.image_type === 'cover') || (
+    record.cover_image_url
       ? {
           cloudinary_public_id: null,
           secure_url: record.cover_image_url,
@@ -53,16 +52,22 @@ function mapPackageRecord(record, imageRows = [], itinerary = []) {
           legacy: true,
         }
       : null
-  const galleryImages = hasImageRows
-    ? imageRows.filter((image) => image.image_type === 'gallery')
-    : (record.gallery_image_urls || []).map((secure_url, sort_order) => ({
+  )
+  const galleryImages = imageRows.filter((image) => image.image_type === 'gallery')
+  const persistedGalleryUrls = new Set(galleryImages.map((image) => image.secure_url))
+  for (const [sort_order, secure_url] of (record.gallery_image_urls || []).entries()) {
+    if (!persistedGalleryUrls.has(secure_url)) {
+      galleryImages.push({
         cloudinary_public_id: null,
         secure_url,
         alt_text: `${record.name} gallery image ${sort_order + 1}`,
         image_type: 'gallery',
         sort_order,
         legacy: true,
-      }))
+      })
+    }
+  }
+  galleryImages.sort((left, right) => left.sort_order - right.sort_order)
 
   return {
     id: record.id,
@@ -83,8 +88,9 @@ function mapPackageRecord(record, imageRows = [], itinerary = []) {
     galleryImages,
     shortDescription: record.short_description || record.description || '',
     detailedDescription: record.description || record.short_description || '',
-    inclusions: record.inclusions || [],
-    exclusions: record.exclusions || [],
+    inclusions: parseTextEntries(record.inclusions),
+    exclusions: parseTextEntries(record.exclusions),
+    notes: parseTextEntries(record.notes),
     pricingTerms: record.pricing_terms || '',
     itinerary: itinerary.map((day) => ({
       id: day.id,

@@ -178,6 +178,7 @@
 .check-row span { display: grid; gap: 3px; }
 .check-row strong { font-size: 10px; }
 .check-row small { color: #969087; font-size: 9px; }
+.package-form-panel > .form-error { flex-wrap: wrap; margin: 12px 16px 0; }
 
 .destination-grid { display: grid; grid-template-columns: repeat(3,1fr); gap: 12px; padding: 14px; }
 .destination-notice { width: fit-content; margin-bottom: 12px; }
@@ -323,7 +324,7 @@
   .package-table article { grid-template-columns: 1fr 70px 76px; gap: 8px; }
   .package-table article > span:nth-of-type(1), .package-table article > strong, .package-table article > span:nth-of-type(2) { display: none; }
   .package-form-layout { grid-template-columns: 1fr; }
-  .form-tabs { grid-template-columns: repeat(5,1fr); }
+  .form-tabs { grid-template-columns: repeat(6,1fr); }
   .form-tabs button { justify-content: center; min-width: 0; font-size: 0; }
   .form-tabs button svg { display: none; }
   .destination-grid { grid-template-columns: 1fr; }
