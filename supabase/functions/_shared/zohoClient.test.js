@@ -7,6 +7,35 @@ const config = {
   refreshToken: 'demo-refresh-token',
   apiDomain: 'https://www.zohoapis.in',
 }
+const TOKEN_ENCRYPTION_KEY = 'synthetic-token-encryption-key-with-at-least-32-chars'
+
+function makeTokenCacheStore(now = Date.now, initialCache = null) {
+  let cached = initialCache
+  let lease = null
+  return {
+    get cached() { return cached },
+    getOrClaimZohoTokenRefresh: vi.fn(async (claimToken) => {
+      if (cached && Date.parse(cached.expiresAt) > now() + 120_000) {
+        return { state: 'cached', ...cached }
+      }
+      if (lease && lease.expiresAt > now()) return { state: 'waiting' }
+      lease = { claimToken, expiresAt: now() + 30_000 }
+      return { state: 'acquired' }
+    }),
+    saveZohoAccessToken: vi.fn(async ({ claimToken, encryptedToken, expiresAt }) => {
+      if (lease?.claimToken !== claimToken || lease.expiresAt <= now()) return false
+      cached = { encryptedToken, expiresAt }
+      lease = null
+      return true
+    }),
+    releaseZohoTokenRefresh: vi.fn(async (claimToken) => {
+      if (lease?.claimToken === claimToken) lease = null
+    }),
+    invalidateZohoAccessToken: vi.fn(async (encryptedToken) => {
+      if (cached?.encryptedToken === encryptedToken) cached = null
+    }),
+  }
+}
 
 function jsonResponse(body, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -247,6 +276,74 @@ describe('Zoho API client', () => {
         code: 'zoho_auth_failed',
         permanent: true,
       })
+  })
+
+  it('reuses an encrypted access token across client instances until the safety margin', async () => {
+    const tokenCacheStore = makeTokenCacheStore()
+    const fetcher = vi.fn().mockResolvedValue(jsonResponse({
+      access_token: 'private-access-token',
+      expires_in_sec: 3600,
+    }))
+    const firstClient = createZohoClient({
+      ...config,
+      tokenCacheStore,
+      tokenEncryptionKey: TOKEN_ENCRYPTION_KEY,
+    }, fetcher)
+    const secondClient = createZohoClient({
+      ...config,
+      tokenCacheStore,
+      tokenEncryptionKey: TOKEN_ENCRYPTION_KEY,
+    }, fetcher)
+
+    await expect(firstClient.refreshAccessToken()).resolves.toBe('private-access-token')
+    await expect(secondClient.refreshAccessToken()).resolves.toBe('private-access-token')
+
+    expect(fetcher).toHaveBeenCalledTimes(1)
+    expect(tokenCacheStore.cached.encryptedToken).not.toContain('private-access-token')
+    expect(tokenCacheStore.cached.expiresAt).toBeTruthy()
+  })
+
+  it('coordinates concurrent refreshes from separate clients through the shared cache lease', async () => {
+    const tokenCacheStore = makeTokenCacheStore()
+    const fetcher = vi.fn(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 30))
+      return jsonResponse({ access_token: 'private-concurrent-token', expires_in_sec: 3600 })
+    })
+    const makeClient = () => createZohoClient({
+      ...config,
+      tokenCacheStore,
+      tokenEncryptionKey: TOKEN_ENCRYPTION_KEY,
+    }, fetcher)
+
+    const tokens = await Promise.all([
+      makeClient().refreshAccessToken(),
+      makeClient().refreshAccessToken(),
+    ])
+
+    expect(tokens).toEqual(['private-concurrent-token', 'private-concurrent-token'])
+    expect(fetcher).toHaveBeenCalledTimes(1)
+  })
+
+  it('refreshes rather than reusing a token inside the expiry safety margin', async () => {
+    const now = Date.now()
+    const tokenCacheStore = makeTokenCacheStore(() => now, {
+      encryptedToken: 'stale-encrypted-token',
+      expiresAt: new Date(now + 60_000).toISOString(),
+    })
+    const fetcher = vi.fn().mockResolvedValue(jsonResponse({
+      access_token: 'fresh-access-token',
+      expires_in_sec: 3600,
+    }))
+    const client = createZohoClient({
+      ...config,
+      tokenCacheStore,
+      tokenEncryptionKey: TOKEN_ENCRYPTION_KEY,
+      now: () => now,
+    }, fetcher)
+
+    await expect(client.refreshAccessToken()).resolves.toBe('fresh-access-token')
+    expect(fetcher).toHaveBeenCalledTimes(1)
+    expect(tokenCacheStore.cached.expiresAt).toBeTruthy()
   })
 
   it('rejects credentials configured for a different Zoho API region', () => {

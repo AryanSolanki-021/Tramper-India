@@ -54,6 +54,7 @@ BEGIN
     OR has_column_privilege('service_role', 'public.customer_enquiries', 'crm_claimed_until', 'UPDATE')
     OR has_column_privilege('service_role', 'public.customer_enquiries', 'crm_next_attempt_at', 'UPDATE')
     OR has_column_privilege('service_role', 'public.customer_enquiries', 'crm_sync_state', 'UPDATE')
+    OR has_column_privilege('service_role', 'public.customer_enquiries', 'crm_auto_sync_eligible', 'UPDATE')
     OR has_column_privilege('service_role', 'public.customer_enquiries', 'crm_last_attempt_at', 'UPDATE')
     OR has_column_privilege('service_role', 'public.customer_enquiries', 'crm_manual_retry_count', 'UPDATE')
     OR has_column_privilege('service_role', 'public.customer_enquiries', 'crm_reconciliation_resolved_at', 'UPDATE')

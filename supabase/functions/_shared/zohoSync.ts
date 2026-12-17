@@ -49,7 +49,8 @@ export type ZohoSyncStore = {
   getPendingEnquiries(ids: string[]): Promise<ZohoEnquiry[]>
   claimPending(input: {
     claimToken: string
-    enquiryIds: string[]
+    enquiryIds: string[] | null
+    createdAfter: string | null
     limit: number
   }): Promise<ZohoEnquiry[]>
   markCreationStarted(input: { enquiryId: string; claimToken: string }): Promise<boolean>
@@ -61,6 +62,26 @@ export type ZohoSyncStore = {
     permanent: boolean
     nextAttemptAt: string | null
   }): Promise<boolean>
+}
+
+export type ZohoAutomaticSyncStore = ZohoSyncStore & {
+  getAutomaticSyncBoundary(): Promise<string | null>
+}
+
+export type ZohoTokenRefreshClaim =
+  | { state: 'cached'; encryptedToken: string; expiresAt: string }
+  | { state: 'acquired' }
+  | { state: 'waiting' }
+
+export type ZohoTokenCacheStore = {
+  getOrClaimZohoTokenRefresh(claimToken: string): Promise<ZohoTokenRefreshClaim>
+  saveZohoAccessToken(input: {
+    claimToken: string
+    encryptedToken: string
+    expiresAt: string
+  }): Promise<boolean>
+  releaseZohoTokenRefresh(claimToken: string): Promise<void>
+  invalidateZohoAccessToken(encryptedToken: string): Promise<void>
 }
 
 export type ZohoSyncClient = {
@@ -389,13 +410,15 @@ export function calculateRetryAt(attemptCount: number, now = Date.now(), random 
   return new Date(now + Math.min(MAX_RETRY_DELAY_MS, Math.round(exponentialDelay * jitter))).toISOString()
 }
 
-export function createZohoSyncHandler(dependencies: {
+type ZohoSyncDependencies = {
   config: ZohoSyncConfig
   store: ZohoSyncStore
   zoho: ZohoSyncClient
   now?: () => number
   random?: () => number
-}) {
+}
+
+function createZohoSyncProcessor(dependencies: ZohoSyncDependencies) {
   const { config, store, zoho } = dependencies
 
   async function loadZohoMetadata() {
@@ -431,70 +454,15 @@ export function createZohoSyncHandler(dependencies: {
     return { saved, terminal }
   }
 
-  return async (request: Request): Promise<Response> => {
-    if (request.method !== 'POST') return jsonResponse({ error: 'method_not_allowed' }, 405)
-    const authorization = request.headers.get('authorization') ?? ''
-    const suppliedSecret = authorization.startsWith('Bearer ') ? authorization.slice(7) : ''
-    if (suppliedSecret.length < 32
-      || suppliedSecret.length > 512
-      || !fixedTimeStringEquals(suppliedSecret, config.invocationSecret)) {
-      return jsonResponse({ error: 'unauthorized' }, 401)
-    }
-    if (!/^application\/json(?:\s*;|$)/i.test(request.headers.get('content-type') ?? '')) {
-      return jsonResponse({ error: 'content_type_must_be_json' }, 415)
-    }
-
-    const body = await readJsonBody(request)
-    const parsed = parseRequest(body)
-    if (!parsed) return jsonResponse({ error: 'invalid_request' }, 400)
-
-    if (parsed.mode === 'batch') return jsonResponse({ error: 'batch_sync_disabled' }, 403)
-    if (parsed.enquiryIds.some((id) => !config.allowedEnquiryIds.has(id))) {
-      return jsonResponse({ error: 'enquiry_id_not_allowlisted' }, 403)
-    }
-
-    if (parsed.mode === 'dry_run') {
-      try {
-        const { layout, fields } = await loadZohoMetadata()
-        const enquiries = await store.getPendingEnquiries(parsed.enquiryIds!)
-        if (enquiries.length !== parsed.enquiryIds!.length) {
-          return jsonResponse({ error: 'selected_enquiries_unavailable' }, 404)
-        }
-        const results = enquiries.map((enquiry) => {
-          try {
-            const lead = mapEnquiryToZohoLead(enquiry, layout, fields, config)
-            return {
-              enquiryId: enquiry.id,
-              ready: true,
-              fieldApiNames: Object.keys(lead).filter((name) => name !== 'Layout'),
-            }
-          } catch (error) {
-            const code = error instanceof ZohoSyncError ? error.code : 'zoho_invalid_lead_data'
-            return { enquiryId: enquiry.id, ready: false, error: code }
-          }
-        })
-        return jsonResponse({ accepted: true, mode: 'dry_run', records: results }, 200)
-      } catch {
-        return jsonResponse({ error: 'enquiry_lookup_failed' }, 503)
-      }
-    }
-
-    const claimToken = crypto.randomUUID()
-    let claimed: ZohoEnquiry[]
-    try {
-      claimed = await store.claimPending({
-        claimToken,
-        enquiryIds: parsed.enquiryIds,
-        limit: parsed.limit,
-      })
-    } catch {
-      return jsonResponse({ error: 'enquiry_claim_failed' }, 503)
-    }
-
+  async function processClaimedEnquiries(
+    claimed: ZohoEnquiry[],
+    claimToken: string,
+    mode: string,
+  ) {
     if (claimed.length === 0) {
       return jsonResponse({
         accepted: true,
-        mode: parsed.mode,
+        mode,
         claimed: 0,
         synced: 0,
         retrying: 0,
@@ -613,7 +581,7 @@ export function createZohoSyncHandler(dependencies: {
 
     return jsonResponse({
       accepted: true,
-      mode: parsed.mode,
+      mode,
       claimed: claimed.length,
       synced,
       retrying,
@@ -621,5 +589,144 @@ export function createZohoSyncHandler(dependencies: {
       unresolved,
       manualReconciliationRequired,
     }, 200)
+  }
+
+  return { loadZohoMetadata, processClaimedEnquiries }
+}
+
+export function createZohoSyncHandler(dependencies: ZohoSyncDependencies) {
+  const { config, store } = dependencies
+  const processor = createZohoSyncProcessor(dependencies)
+
+  return async (request: Request): Promise<Response> => {
+    if (request.method !== 'POST') return jsonResponse({ error: 'method_not_allowed' }, 405)
+    const authorization = request.headers.get('authorization') ?? ''
+    const suppliedSecret = authorization.startsWith('Bearer ') ? authorization.slice(7) : ''
+    if (suppliedSecret.length < 32
+      || suppliedSecret.length > 512
+      || !fixedTimeStringEquals(suppliedSecret, config.invocationSecret)) {
+      return jsonResponse({ error: 'unauthorized' }, 401)
+    }
+    if (!/^application\/json(?:\s*;|$)/i.test(request.headers.get('content-type') ?? '')) {
+      return jsonResponse({ error: 'content_type_must_be_json' }, 415)
+    }
+
+    const body = await readJsonBody(request)
+    const parsed = parseRequest(body)
+    if (!parsed) return jsonResponse({ error: 'invalid_request' }, 400)
+
+    if (parsed.mode === 'batch') return jsonResponse({ error: 'batch_sync_disabled' }, 403)
+    if (parsed.enquiryIds.some((id) => !config.allowedEnquiryIds.has(id))) {
+      return jsonResponse({ error: 'enquiry_id_not_allowlisted' }, 403)
+    }
+
+    if (parsed.mode === 'dry_run') {
+      try {
+        const { layout, fields } = await processor.loadZohoMetadata()
+        const enquiries = await store.getPendingEnquiries(parsed.enquiryIds!)
+        if (enquiries.length !== parsed.enquiryIds!.length) {
+          return jsonResponse({ error: 'selected_enquiries_unavailable' }, 404)
+        }
+        const results = enquiries.map((enquiry) => {
+          try {
+            const lead = mapEnquiryToZohoLead(enquiry, layout, fields, config)
+            return {
+              enquiryId: enquiry.id,
+              ready: true,
+              fieldApiNames: Object.keys(lead).filter((name) => name !== 'Layout'),
+            }
+          } catch (error) {
+            const code = error instanceof ZohoSyncError ? error.code : 'zoho_invalid_lead_data'
+            return { enquiryId: enquiry.id, ready: false, error: code }
+          }
+        })
+        return jsonResponse({ accepted: true, mode: 'dry_run', records: results }, 200)
+      } catch {
+        return jsonResponse({ error: 'enquiry_lookup_failed' }, 503)
+      }
+    }
+
+    const claimToken = crypto.randomUUID()
+    let claimed: ZohoEnquiry[]
+    try {
+      claimed = await store.claimPending({
+        claimToken,
+        enquiryIds: parsed.enquiryIds,
+        createdAfter: null,
+        limit: parsed.limit,
+      })
+    } catch {
+      return jsonResponse({ error: 'enquiry_claim_failed' }, 503)
+    }
+
+    return processor.processClaimedEnquiries(claimed, claimToken, parsed.mode)
+  }
+}
+
+function parseAutomaticRequest(value: unknown) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  const body = value as Record<string, unknown>
+  const keys = Object.keys(body)
+  if (body.mode === 'recover' && keys.length === 1) {
+    return { mode: 'recover' as const, enquiryIds: null as string[] | null, limit: ZOHO_MAX_BATCH_SIZE }
+  }
+  if (body.mode === 'trigger'
+    && keys.length === 2
+    && typeof body.enquiryId === 'string'
+    && UUID_PATTERN.test(body.enquiryId)) {
+    return {
+      mode: 'trigger' as const,
+      enquiryIds: [body.enquiryId.toLowerCase()],
+      limit: 1,
+    }
+  }
+  return null
+}
+
+export function createZohoAutomaticSyncHandler(dependencies: ZohoSyncDependencies & {
+  store: ZohoAutomaticSyncStore
+  automaticInvocationSecret: string
+}) {
+  const { store, automaticInvocationSecret } = dependencies
+  const processor = createZohoSyncProcessor(dependencies)
+
+  return async (request: Request): Promise<Response> => {
+    if (request.method !== 'POST') return jsonResponse({ error: 'method_not_allowed' }, 405)
+    const authorization = request.headers.get('authorization') ?? ''
+    const suppliedSecret = authorization.startsWith('Bearer ') ? authorization.slice(7) : ''
+    if (suppliedSecret.length < 32
+      || suppliedSecret.length > 512
+      || !fixedTimeStringEquals(suppliedSecret, automaticInvocationSecret)) {
+      return jsonResponse({ error: 'unauthorized' }, 401)
+    }
+    if (!/^application\/json(?:\s*;|$)/i.test(request.headers.get('content-type') ?? '')) {
+      return jsonResponse({ error: 'content_type_must_be_json' }, 415)
+    }
+
+    const parsed = parseAutomaticRequest(await readJsonBody(request))
+    if (!parsed) return jsonResponse({ error: 'invalid_request' }, 400)
+
+    let boundary: string | null
+    try {
+      boundary = await store.getAutomaticSyncBoundary()
+    } catch {
+      return jsonResponse({ error: 'automatic_sync_configuration_unavailable' }, 503)
+    }
+    if (!boundary) return jsonResponse({ accepted: true, enabled: false, claimed: 0 }, 200)
+
+    const claimToken = crypto.randomUUID()
+    let claimed: ZohoEnquiry[]
+    try {
+      claimed = await store.claimPending({
+        claimToken,
+        enquiryIds: parsed.enquiryIds,
+        createdAfter: boundary,
+        limit: parsed.limit,
+      })
+    } catch {
+      return jsonResponse({ error: 'enquiry_claim_failed' }, 503)
+    }
+
+    return processor.processClaimedEnquiries(claimed, claimToken, `automatic_${parsed.mode}`)
   }
 }

@@ -40,8 +40,8 @@ export default function EnquirySuccessModal({ isOpen, onClose }) {
       >
         <div className="enquiry-success-brand">TRAMPER <span>INDIA</span></div>
         <CheckCircle2 className="enquiry-success-icon" size={54} aria-hidden="true" />
-        <h2 id="enquiry-success-title">Thank You for Your Enquiry!</h2>
-        <p id="enquiry-success-message">We've received your enquiry successfully. Our TRAMPER India team will get in touch with you soon to help plan your journey.</p>
+        <h2 id="enquiry-success-title">Thank You!</h2>
+        <p id="enquiry-success-message">Thank you for reaching out to TRAMPER India! We have received your enquiry and our team will contact you shortly.</p>
         <button ref={doneButtonRef} className="button enquiry-success-done" type="button" onClick={onClose}>Done</button>
       </section>
     </div>

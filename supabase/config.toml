@@ -5,3 +5,7 @@ verify_jwt = false
 # high-entropy ZOHO_SYNC_INVOCATION_SECRET checked inside the function.
 [functions.sync-customer-enquiries-to-zoho]
 verify_jwt = false
+
+# Protected inside the function by ZOHO_AUTO_SYNC_INVOCATION_SECRET.
+[functions.sync-new-customer-enquiries-to-zoho]
+verify_jwt = false

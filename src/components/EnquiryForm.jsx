@@ -152,10 +152,6 @@ export default function EnquiryForm({
           <p>Share a few details and our team can help you explore the right journey.</p>
         </div>
 
-        <p className="enquiry-development-notice">
-          Website enquiries are intended to be stored securely in Supabase. Zoho CRM is not connected in this phase.
-        </p>
-
         <form className="enquiry-form" onSubmit={handleSubmit} noValidate>
           <fieldset className="enquiry-fields-grid" disabled={isSubmitting} aria-label="Enquiry details">
             <label className="enquiry-field" htmlFor="enquiry-fullName">

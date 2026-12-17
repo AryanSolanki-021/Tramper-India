@@ -142,6 +142,27 @@ describe('customer enquiry edge handler', () => {
     expect(store.insertEnquiry).toHaveBeenCalledTimes(1)
   })
 
+  it('queues automatic sync after storage without making submission depend on the worker', async () => {
+    const onEnquiryStored = vi.fn(() => {
+      throw new Error('worker unavailable')
+    })
+    const { handler, store } = createHarness({
+      dependencies: { onEnquiryStored },
+    })
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    const response = await handler(makeRequest())
+
+    expect(response.status).toBe(200)
+    await expect(responseBody(response)).resolves.toMatchObject({
+      accepted: true,
+      persisted: true,
+      enquiryReference: requestId,
+    })
+    expect(store.insertEnquiry).toHaveBeenCalledTimes(1)
+    expect(onEnquiryStored).toHaveBeenCalledWith(requestId)
+  })
+
   it('rejects missing required fields, invalid contact details, and past dates', async () => {
     const invalidPayloads = [
       { ...validPayload, fullName: '' },

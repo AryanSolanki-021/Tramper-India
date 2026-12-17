@@ -14,6 +14,7 @@ import {
 const DATABASE_TIMEOUT_MS = 5_000
 const TURNSTILE_TIMEOUT_MS = 4_000
 const TURNSTILE_VERIFY_URL = 'https://challenges.cloudflare.com/turnstile/v0/siteverify'
+const AUTOMATIC_ZOHO_FUNCTION = 'sync-new-customer-enquiries-to-zoho'
 
 async function hmacSha256(secret: string, value: string) {
   const key = await crypto.subtle.importKey(
@@ -112,6 +113,34 @@ function createStore() {
   return new SupabaseEnquiryStore(serviceClient)
 }
 
+function queueAutomaticZohoSync(enquiryId: string) {
+  const invocationSecret = Deno.env.get('ZOHO_AUTO_SYNC_INVOCATION_SECRET')?.trim()
+  if (!supabaseUrl || !invocationSecret) return
+
+  const headers = new Headers({
+    Authorization: `Bearer ${invocationSecret}`,
+    'Content-Type': 'application/json',
+  })
+  const publicApiKey = Deno.env.get('SUPABASE_ANON_KEY')?.trim()
+  if (publicApiKey) headers.set('apikey', publicApiKey)
+
+  try {
+    EdgeRuntime.waitUntil(
+      fetch(`${supabaseUrl.replace(/\/+$/, '')}/functions/v1/${AUTOMATIC_ZOHO_FUNCTION}`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ mode: 'trigger', enquiryId }),
+      }).then((response) => {
+        if (!response.ok) console.error('Automatic Zoho sync trigger returned an unsuccessful status.')
+      }).catch(() => {
+        console.error('Automatic Zoho sync trigger could not reach the worker.')
+      }),
+    )
+  } catch {
+    console.error('Automatic Zoho sync trigger could not be scheduled.')
+  }
+}
+
 const handler = createCustomerEnquiryHandler({
   config: {
     allowedOrigins,
@@ -124,6 +153,7 @@ const handler = createCustomerEnquiryHandler({
   getClientIp: getTrustedClientIpAddress,
   hmac: hmacSha256,
   verifyTurnstile,
+  onEnquiryStored: queueAutomaticZohoSync,
 })
 
 Deno.serve(handler)

@@ -662,7 +662,6 @@ body { overflow-x: clip; }
 .enquiry-form-card, .contact-information { min-width: 0; border: 1px solid var(--line); border-radius: 12px; padding: clamp(20px, 3vw, 32px); background: white; box-shadow: var(--shadow); }
 .enquiry-form-heading h2, .contact-information h2 { margin: 10px 0; font-family: var(--heading); font-size: clamp(22px, 3vw, 30px); line-height: 1.2; letter-spacing: -.035em; }
 .enquiry-form-heading p, .contact-information > p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.7; }
-.enquiry-development-notice { margin: 20px 0; border-left: 3px solid var(--orange); border-radius: 4px; padding: 11px 13px; background: #fff4ea; color: #683414; font-size: 12px; line-height: 1.6; }
 .enquiry-form { display: grid; gap: 18px; }
 .enquiry-fields-grid { display: grid; width: 100%; min-width: 0; margin: 0; border: 0; padding: 0; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .enquiry-field { display: grid; min-width: 0; align-content: start; gap: 7px; color: var(--ink); font-size: 12px; font-weight: 700; }

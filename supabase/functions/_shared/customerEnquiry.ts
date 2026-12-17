@@ -89,6 +89,7 @@ export type EnquiryHandlerDependencies = {
   getClientIp: (request: Request) => string | null
   hmac: (secret: string, value: string) => Promise<string>
   verifyTurnstile: (token: string, secret: string, hostname: string) => Promise<boolean>
+  onEnquiryStored?: (enquiryId: string) => void
   today?: () => string
 }
 
@@ -490,6 +491,11 @@ export function createCustomerEnquiryHandler(dependencies: EnquiryHandlerDepende
         request_fingerprint: requestFingerprint,
       }
       const saved = await activeStore.insertEnquiry(record)
+      try {
+        dependencies.onEnquiryStored?.(saved.id)
+      } catch {
+        console.error('Automatic Zoho sync trigger could not be queued.')
+      }
       return acceptedResponse(saved.id, origin, config.allowedOrigins)
     } catch (error) {
       if (error instanceof DuplicateIdempotencyKeyError) {

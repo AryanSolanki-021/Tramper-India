@@ -1,6 +1,6 @@
 # submit-customer-enquiry
 
-Public website endpoint for validated customer enquiry storage. It does not call Zoho.
+Public website endpoint for validated customer enquiry storage. It never calls Zoho directly; after a new insert it may best-effort invoke the separate server-only Zoho worker.
 
 ## Required configuration
 
@@ -8,11 +8,13 @@ Configure these only in the Supabase Edge Function's server-side secret store:
 
 - `SUPABASE_URL`
 - `SUPABASE_SERVICE_ROLE_KEY`
+- `SUPABASE_ANON_KEY` - optional public anon key used as the `apikey` header for the best-effort server-to-server Zoho worker trigger if required by the Supabase gateway. Never substitute the service-role key.
 - `ENQUIRY_ALLOWED_ORIGINS` - comma-separated exact origins, such as a local Vite origin and the eventual site origin. Do not use `*`.
 - `TURNSTILE_SECRET_KEY`
 - `RATE_LIMIT_HMAC_SECRET` - at least 32 characters of random high-entropy secret used to hash client IP addresses before rate-limit storage.
 - `IDEMPOTENCY_HMAC_SECRET` - at least 32 characters of random high-entropy secret used to hash idempotency keys and request fingerprints. Keep this stable across deployments or outstanding retries could create a second enquiry.
 - `ENQUIRY_BUSINESS_TIME_ZONE` - optional IANA timezone; defaults to `Asia/Kolkata`. Configure this to the business's calendar timezone.
+- `ZOHO_AUTO_SYNC_INVOCATION_SECRET` - optional, independently generated secret of at least 32 characters. Configure it only when deploying the automatic Zoho worker; it is used for a server-to-server trigger and is never sent to the browser.
 
 The browser also needs `VITE_TURNSTILE_SITE_KEY`. This is a public site key, not a secret. If changing the business timezone, set `VITE_ENQUIRY_BUSINESS_TIME_ZONE` to the same IANA timezone so client validation/date-picker minimum match the server. The widget submits the `customer_enquiry` action; its hostname and action are checked by the function after Cloudflare siteverify. The widget token is cleared and reset after an attempt and when Cloudflare reports expiry. Disclose the Cloudflare Turnstile third-party check in the Privacy Policy before launch. The function fails closed if the secret, token, or verification service is unavailable.
 
@@ -29,7 +31,7 @@ Use Cloudflare's documented test keys, synthetic enquiries, and a separate devel
 - The service-role key and both HMAC secrets are read only from `Deno.env` in the Edge Function and are not part of browser configuration or responses. The service role can SELECT and INSERT enquiry rows for this endpoint, but cannot UPDATE or DELETE them through its granted table privileges. RLS denies anonymous reads/writes; authenticated SELECT is restricted to `admin_users` members. Enquiry and CRM status changes have no direct client write grant.
 - `consume_customer_enquiry_rate_limit(text)` is `SECURITY DEFINER`, owned by `postgres`, has a fixed `pg_catalog, customer_enquiry_private, pg_temp` search path, and is executable only by `service_role`. The private rate-limit schema is inaccessible to API roles. Request-time calls do not delete expired rate-limit rows. A database operator may periodically run the bounded batch in `supabase/maintenance/customer_enquiry_rate_limit_cleanup.sql`; repeat until the batch deletes zero rows. Do not expose this cleanup through a public RPC or Edge Function.
 - **Proposed production retention:** retain customer enquiries for 24 months from `created_at`, unless applicable law, an approved privacy policy, or a documented business/legal hold requires otherwise. Before launch, obtain privacy/legal approval and communicate the period in the Privacy Policy. Review unresolved CRM failures and legal holds before manually deleting or irreversibly anonymizing expired records. No customer enquiry is automatically deleted; create a documented, access-controlled operator review and record the disposition. The retention proposal is also recorded on the database table.
-- A successful response is returned only after an insert or matching idempotent record is confirmed. New rows start with `crm_status = pending`; this function never calls Zoho.
+- A successful response is returned only after an insert or matching idempotent record is confirmed. New rows start with `crm_status = pending`. After a new insert, the function best-effort queues the separate server-only Zoho worker with `EdgeRuntime.waitUntil`; worker/network failures do not change the stored enquiry or submission response. A scheduled recovery invocation handles missed triggers and due retries.
 - Customer data, request bodies, phone numbers, emails, and messages are not logged.
 
 ## Review and tests

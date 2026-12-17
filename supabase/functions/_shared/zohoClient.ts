@@ -3,11 +3,15 @@ import {
   type ZohoLeadField,
   type ZohoLeadLayout,
   type ZohoSyncClient,
+  type ZohoTokenCacheStore,
 } from './zohoSync.ts'
 
 const ZOHO_OAUTH_URL = 'https://accounts.zoho.in/oauth/v2/token'
 const APPROVED_ZOHO_API_DOMAIN = 'https://www.zohoapis.in'
 const ZOHO_TIMEOUT_MS = 10_000
+const TOKEN_SAFETY_MARGIN_MS = 120_000
+const TOKEN_REFRESH_WAIT_MS = 12_000
+const TOKEN_REFRESH_POLL_MS = 200
 const ZOHO_ID_PATTERN = /^[0-9]{1,32}$/
 const ZOHO_VALIDATION_CODES = new Set([
   'DUPLICATE_DATA',
@@ -28,6 +32,19 @@ export type ZohoClientConfig = {
   clientSecret: string
   refreshToken: string
   apiDomain: string
+  tokenCacheStore?: ZohoTokenCacheStore
+  tokenEncryptionKey?: string
+  now?: () => number
+}
+
+function bytesToBase64(bytes: Uint8Array) {
+  let binary = ''
+  for (const byte of bytes) binary += String.fromCharCode(byte)
+  return btoa(binary)
+}
+
+function base64ToBytes(value: string) {
+  return Uint8Array.from(atob(value), (character) => character.charCodeAt(0))
 }
 
 function errorForPreflightStatus(status: number) {
@@ -110,6 +127,42 @@ export function createZohoClient(
   fetcher: typeof fetch = fetch,
 ): ZohoSyncClient {
   if (config.apiDomain !== APPROVED_ZOHO_API_DOMAIN) throw new Error('invalid_configuration')
+  if ((config.tokenCacheStore && !config.tokenEncryptionKey)
+    || (config.tokenEncryptionKey && config.tokenEncryptionKey.length < 32)) {
+    throw new Error('invalid_configuration')
+  }
+
+  const now = config.now ?? Date.now
+  const tokenEncryptionKey = config.tokenEncryptionKey ?? ''
+
+  async function encryptionKey() {
+    const digest = await crypto.subtle.digest(
+      'SHA-256',
+      new TextEncoder().encode(tokenEncryptionKey),
+    )
+    return crypto.subtle.importKey('raw', digest, 'AES-GCM', false, ['encrypt', 'decrypt'])
+  }
+
+  async function encryptAccessToken(token: string) {
+    const iv = crypto.getRandomValues(new Uint8Array(12))
+    const encrypted = await crypto.subtle.encrypt(
+      { name: 'AES-GCM', iv },
+      await encryptionKey(),
+      new TextEncoder().encode(token),
+    )
+    return `${bytesToBase64(iv)}.${bytesToBase64(new Uint8Array(encrypted))}`
+  }
+
+  async function decryptAccessToken(encryptedToken: string) {
+    const [encodedIv, encodedCiphertext, extra] = encryptedToken.split('.')
+    if (!encodedIv || !encodedCiphertext || extra !== undefined) throw new Error('invalid_token_cache')
+    const decrypted = await crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv: base64ToBytes(encodedIv) },
+      await encryptionKey(),
+      base64ToBytes(encodedCiphertext),
+    )
+    return new TextDecoder('utf-8', { fatal: true }).decode(decrypted)
+  }
 
   async function getMetadata(url: string, token: string) {
     let response: Response
@@ -132,7 +185,7 @@ export function createZohoClient(
     return payload
   }
 
-  async function refreshAccessToken() {
+  async function requestAccessToken() {
     const body = new URLSearchParams({
       grant_type: 'refresh_token',
       client_id: config.clientId,
@@ -158,7 +211,9 @@ export function createZohoClient(
     } catch {
       throw new ZohoSyncError('zoho_auth_failed', true)
     }
-    if (typeof payload.access_token !== 'string') throw new ZohoSyncError('zoho_auth_failed', true)
+    if (typeof payload.access_token !== 'string' || payload.access_token.length === 0) {
+      throw new ZohoSyncError('zoho_auth_failed', true)
+    }
     if (typeof payload.api_domain === 'string') {
       try {
         if (new URL(payload.api_domain).origin !== config.apiDomain) {
@@ -168,7 +223,73 @@ export function createZohoClient(
         throw new ZohoSyncError('zoho_auth_failed', true)
       }
     }
-    return payload.access_token
+    const rawLifetime = payload.expires_in_sec ?? payload.expires_in
+    const lifetimeSeconds = typeof rawLifetime === 'number'
+      ? rawLifetime
+      : typeof rawLifetime === 'string' && /^\d+$/.test(rawLifetime)
+        ? Number(rawLifetime)
+        : NaN
+    return {
+      accessToken: payload.access_token,
+      expiresAt: Number.isFinite(lifetimeSeconds) && lifetimeSeconds > 0
+        ? new Date(now() + lifetimeSeconds * 1000).toISOString()
+        : null,
+    }
+  }
+
+  async function refreshAccessToken() {
+    const cache = config.tokenCacheStore
+    if (!cache) return (await requestAccessToken()).accessToken
+
+    const deadline = Date.now() + TOKEN_REFRESH_WAIT_MS
+    while (Date.now() < deadline) {
+      const claimToken = crypto.randomUUID()
+      const claim = await cache.getOrClaimZohoTokenRefresh(claimToken)
+      if (claim.state === 'cached') {
+        const expiry = Date.parse(claim.expiresAt)
+        if (Number.isFinite(expiry) && expiry > now() + TOKEN_SAFETY_MARGIN_MS) {
+          try {
+            return await decryptAccessToken(claim.encryptedToken)
+          } catch {
+            await cache.invalidateZohoAccessToken(claim.encryptedToken)
+            continue
+          }
+        }
+        await cache.invalidateZohoAccessToken(claim.encryptedToken)
+        continue
+      }
+
+      if (claim.state === 'waiting') {
+        await new Promise((resolve) => setTimeout(resolve, TOKEN_REFRESH_POLL_MS))
+        continue
+      }
+
+      let saved = false
+      try {
+        const refreshed = await requestAccessToken()
+        if (!refreshed.expiresAt
+          || Date.parse(refreshed.expiresAt) <= now() + TOKEN_SAFETY_MARGIN_MS) {
+          throw new ZohoSyncError('zoho_auth_failed', true)
+        }
+        const encryptedToken = await encryptAccessToken(refreshed.accessToken)
+        saved = await cache.saveZohoAccessToken({
+          claimToken,
+          encryptedToken,
+          expiresAt: refreshed.expiresAt,
+        })
+        if (!saved) throw new ZohoSyncError('zoho_network_error', false)
+        return refreshed.accessToken
+      } finally {
+        if (!saved) {
+          try {
+            await cache.releaseZohoTokenRefresh(claimToken)
+          } catch {
+            console.error('Zoho token refresh lease release failed.')
+          }
+        }
+      }
+    }
+    throw new ZohoSyncError('zoho_network_error', false)
   }
 
   return {
