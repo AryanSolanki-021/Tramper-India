@@ -372,3 +372,18 @@
   .settings-layout .form-grid { padding-inline: 12px; }
   .panel-heading { padding-inline: 14px; }
 }
+
+.departure-type-options { display: grid; gap: 10px; margin-bottom: 20px; }
+.departure-type-options .check-row { border: 1px solid #eeebe7; border-radius: 9px; padding: 14px; background: #fffdfa; }
+.departure-price-note { margin: 0 0 14px; color: #777168; font-size: 12px; line-height: 1.6; }
+.departure-batch-list { display: grid; gap: 12px; margin-bottom: 14px; }
+.departure-batch-editor { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 0 14px; border: 1px solid #eeebe7; border-radius: 9px; padding: 14px; background: #fffdfa; }
+.departure-batch-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.departure-batch-fields small { color: #969087; font-size: 10px; font-weight: 400; }
+.departure-remove-button { grid-column: 2; grid-row: 1; align-self: start; margin-top: 19px; color: #a1372d; white-space: nowrap; }
+
+@media (max-width: 680px) {
+  .departure-batch-editor { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .departure-batch-fields { grid-template-columns: minmax(0, 1fr); }
+  .departure-remove-button { grid-column: 1; grid-row: auto; width: 100%; min-height: 44px; margin-top: 0; }
+}

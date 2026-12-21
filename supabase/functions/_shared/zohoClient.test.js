@@ -346,6 +346,187 @@ describe('Zoho API client', () => {
     expect(tokenCacheStore.cached.expiresAt).toBeTruthy()
   })
 
+  it.each([
+    ['INVALID_TOKEN', { data: [{ status: 'error', code: 'INVALID_TOKEN' }] }],
+    ['INVALID_OAUTHTOKEN', { code: 'INVALID_OAUTHTOKEN', status: 'error' }],
+  ])('refreshes once when Zoho rejects a cached token with %s', async (_code, rejection) => {
+    const tokenCacheStore = makeTokenCacheStore()
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(jsonResponse({
+        access_token: 'expired-at-zoho-token',
+        expires_in_sec: 3600,
+      }))
+      .mockResolvedValueOnce(jsonResponse(rejection, 401))
+      .mockResolvedValueOnce(jsonResponse({
+        access_token: 'fresh-access-token',
+        expires_in_sec: 3600,
+      }))
+      .mockResolvedValueOnce(jsonResponse({
+        data: [{ status: 'success', code: 'SUCCESS', details: { id: '5712345678901234567' } }],
+      }))
+    const client = createZohoClient({
+      ...config,
+      tokenCacheStore,
+      tokenEncryptionKey: TOKEN_ENCRYPTION_KEY,
+    }, fetcher)
+
+    const rejectedToken = await client.refreshAccessToken()
+    const rejectedCiphertext = tokenCacheStore.cached.encryptedToken
+    await expect(client.createLead(rejectedToken, { Last_Name: 'Synthetic Traveller' }))
+      .resolves.toBe('5712345678901234567')
+    await expect(client.refreshAccessToken()).resolves.toBe('fresh-access-token')
+    expect(tokenCacheStore.invalidateZohoAccessToken).toHaveBeenCalledWith(rejectedCiphertext)
+    expect(fetcher).toHaveBeenCalledTimes(4)
+    expect(fetcher.mock.calls[1][1].headers.Authorization).toBe(`Zoho-oauthtoken ${rejectedToken}`)
+    expect(fetcher.mock.calls[3][1].headers.Authorization).toBe('Zoho-oauthtoken fresh-access-token')
+  })
+
+  it('coordinates concurrent invalid-token responses through the shared refresh lease', async () => {
+    const tokenCacheStore = makeTokenCacheStore()
+    let oauthRefreshes = 0
+    const fetcher = vi.fn(async (url, options) => {
+      if (url === 'https://accounts.zoho.in/oauth/v2/token') {
+        oauthRefreshes += 1
+        await new Promise((resolve) => setTimeout(resolve, 20))
+        return jsonResponse({
+          access_token: oauthRefreshes === 1 ? 'old-concurrent-token' : 'fresh-concurrent-token',
+          expires_in_sec: 3600,
+        })
+      }
+      if (options.headers.Authorization === 'Zoho-oauthtoken old-concurrent-token') {
+        await new Promise((resolve) => setTimeout(resolve, 10))
+        return jsonResponse({ code: 'INVALID_OAUTHTOKEN', status: 'error' }, 401)
+      }
+      return url.includes('/settings/layouts')
+        ? jsonResponse({ layouts: [{ id: 'layout-id', status: 'active' }] })
+        : jsonResponse({ fields: [] })
+    })
+    const client = createZohoClient({
+      ...config,
+      tokenCacheStore,
+      tokenEncryptionKey: TOKEN_ENCRYPTION_KEY,
+    }, fetcher)
+    const oldToken = await client.refreshAccessToken()
+    const rejectedCiphertext = tokenCacheStore.cached.encryptedToken
+
+    const [layouts, fields] = await Promise.all([
+      client.getLeadLayouts(oldToken),
+      client.getLeadFields(oldToken),
+    ])
+
+    expect(layouts).toEqual([{ id: 'layout-id', status: 'active' }])
+    expect(fields).toEqual([])
+    expect(oauthRefreshes).toBe(2)
+    expect(tokenCacheStore.invalidateZohoAccessToken).toHaveBeenCalledTimes(1)
+    expect(tokenCacheStore.invalidateZohoAccessToken).toHaveBeenCalledWith(rejectedCiphertext)
+    expect(tokenCacheStore.cached.expiresAt).toBeTruthy()
+  })
+
+  it('does not invalidate a newer token installed while a rejected create is in flight', async () => {
+    const tokenCacheStore = makeTokenCacheStore()
+    let finishRejectedCreate
+    const fetcher = vi.fn(async (url) => {
+      if (url === 'https://accounts.zoho.in/oauth/v2/token') {
+        const accessToken = fetcher.mock.calls.length === 1 ? 'old-inflight-token' : 'newer-cached-token'
+        return jsonResponse({ access_token: accessToken, expires_in_sec: 3600 })
+      }
+      if (url.endsWith('/crm/v8/Leads')) {
+        if (!finishRejectedCreate) {
+          return new Promise((resolve) => { finishRejectedCreate = resolve })
+        }
+        return jsonResponse({
+          data: [{ status: 'success', code: 'SUCCESS', details: { id: '5712345678901234567' } }],
+        })
+      }
+      throw new Error('Unexpected mocked Zoho request.')
+    })
+    const firstClient = createZohoClient({
+      ...config,
+      tokenCacheStore,
+      tokenEncryptionKey: TOKEN_ENCRYPTION_KEY,
+    }, fetcher)
+    const secondClient = createZohoClient({
+      ...config,
+      tokenCacheStore,
+      tokenEncryptionKey: TOKEN_ENCRYPTION_KEY,
+    }, fetcher)
+    const oldToken = await firstClient.refreshAccessToken()
+    const rejectedCiphertext = tokenCacheStore.cached.encryptedToken
+    const pendingCreate = firstClient.createLead(oldToken, { Last_Name: 'Synthetic Traveller' })
+
+    await tokenCacheStore.invalidateZohoAccessToken(rejectedCiphertext)
+    await expect(secondClient.refreshAccessToken()).resolves.toBe('newer-cached-token')
+    const newerCiphertext = tokenCacheStore.cached.encryptedToken
+    finishRejectedCreate(jsonResponse({ code: 'INVALID_TOKEN', status: 'error' }, 401))
+
+    await expect(pendingCreate).resolves.toBe('5712345678901234567')
+    expect(tokenCacheStore.cached.encryptedToken).toBe(newerCiphertext)
+    expect(tokenCacheStore.invalidateZohoAccessToken).toHaveBeenLastCalledWith(rejectedCiphertext)
+    expect(fetcher).toHaveBeenCalledTimes(4)
+  })
+
+  it('stops after one refresh when Zoho rejects the refreshed token too', async () => {
+    const tokenCacheStore = makeTokenCacheStore()
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(jsonResponse({ access_token: 'first-token', expires_in_sec: 3600 }))
+      .mockResolvedValueOnce(jsonResponse({ code: 'INVALID_TOKEN', status: 'error' }, 401))
+      .mockResolvedValueOnce(jsonResponse({ access_token: 'second-token', expires_in_sec: 3600 }))
+      .mockResolvedValueOnce(jsonResponse({
+        data: [{ status: 'error', code: 'INVALID_OAUTHTOKEN' }],
+      }, 401))
+    const client = createZohoClient({
+      ...config,
+      tokenCacheStore,
+      tokenEncryptionKey: TOKEN_ENCRYPTION_KEY,
+    }, fetcher)
+    const token = await client.refreshAccessToken()
+
+    await expect(client.createLead(token, { Last_Name: 'Synthetic Traveller' }))
+      .rejects.toMatchObject({ code: 'zoho_auth_failed', permanent: true })
+    expect(fetcher).toHaveBeenCalledTimes(4)
+    expect(tokenCacheStore.invalidateZohoAccessToken).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not retry or refresh after an ambiguous Lead creation outcome', async () => {
+    const tokenCacheStore = makeTokenCacheStore()
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(jsonResponse({ access_token: 'cached-create-token', expires_in_sec: 3600 }))
+      .mockRejectedValueOnce(new DOMException('request timed out', 'TimeoutError'))
+    const client = createZohoClient({
+      ...config,
+      tokenCacheStore,
+      tokenEncryptionKey: TOKEN_ENCRYPTION_KEY,
+    }, fetcher)
+    const token = await client.refreshAccessToken()
+
+    await expect(client.createLead(token, { Last_Name: 'Synthetic Traveller' }))
+      .rejects.toMatchObject({ code: 'zoho_response_unconfirmed', permanent: true })
+    expect(fetcher).toHaveBeenCalledTimes(2)
+    expect(tokenCacheStore.invalidateZohoAccessToken).not.toHaveBeenCalled()
+    expect(tokenCacheStore.cached.expiresAt).toBeTruthy()
+  })
+
+  it('does not retry an invalid-token code that conflicts with a successful Lead result', async () => {
+    const tokenCacheStore = makeTokenCacheStore()
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(jsonResponse({ access_token: 'ambiguous-create-token', expires_in_sec: 3600 }))
+      .mockResolvedValueOnce(jsonResponse({
+        code: 'INVALID_TOKEN',
+        data: [{ status: 'success', code: 'SUCCESS', details: { id: '5712345678901234567' } }],
+      }, 401))
+    const client = createZohoClient({
+      ...config,
+      tokenCacheStore,
+      tokenEncryptionKey: TOKEN_ENCRYPTION_KEY,
+    }, fetcher)
+    const token = await client.refreshAccessToken()
+
+    await expect(client.createLead(token, { Last_Name: 'Synthetic Traveller' }))
+      .rejects.toMatchObject({ code: 'zoho_response_unconfirmed', permanent: true })
+    expect(fetcher).toHaveBeenCalledTimes(2)
+    expect(tokenCacheStore.invalidateZohoAccessToken).not.toHaveBeenCalled()
+  })
+
   it('rejects credentials configured for a different Zoho API region', () => {
     expect(() => createZohoClient({ ...config, apiDomain: 'https://www.zohoapis.com' }))
       .toThrow('invalid_configuration')

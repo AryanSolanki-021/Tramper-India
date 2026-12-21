@@ -14,7 +14,7 @@ export class SupabaseZohoSyncStore implements ZohoAutomaticSyncStore, ZohoTokenC
   async getPendingEnquiries(ids: string[]) {
     const { data, error } = await this.client
       .from('customer_enquiries')
-      .select('id, full_name, mobile_number, email, interested_package, expected_travel_date, number_of_travellers, message, enquiry_source, created_at, crm_attempt_count')
+      .select('id, full_name, mobile_number, email, interested_package, expected_travel_date, number_of_travellers, message, enquiry_source, created_at, crm_attempt_count, selected_batch_id, departure_type_snapshot, departure_date_snapshot, return_date_snapshot, effective_price_snapshot, price_basis_snapshot, package_name_snapshot')
       .in('id', ids)
       .eq('crm_status', 'pending')
       .eq('crm_sync_state', 'not_started')

@@ -92,16 +92,19 @@ describe('package image service', () => {
   })
 
   it('saves only Cloudinary references in the supplied gallery order', async () => {
-    supabaseMock.rpc.mockResolvedValue({ data: { images: [] }, error: null })
-    await savePackageImages('package-uuid', [
+    const packageTimestamp = '2026-12-19T00:00:00.000Z'
+    const savedTimestamp = '2026-12-19T00:00:00.000001Z'
+    supabaseMock.rpc.mockResolvedValue({ data: { updated_at: savedTimestamp }, error: null })
+    await expect(savePackageImages('package-uuid', [
       { cloudinary_public_id: 'cover-id', secure_url: 'https://cdn.test/cover.jpg', image_type: 'cover', alt_text: 'Cover' },
       { cloudinary_public_id: 'first-id', secure_url: 'https://cdn.test/first.jpg', image_type: 'gallery', alt_text: 'First' },
       { cloudinary_public_id: null, secure_url: 'https://legacy.test/old.jpg', image_type: 'gallery' },
       { cloudinary_public_id: 'second-id', secure_url: 'https://cdn.test/second.jpg', image_type: 'gallery', alt_text: 'Second' },
-    ])
+    ], packageTimestamp)).resolves.toBe(savedTimestamp)
 
-    expect(supabaseMock.rpc).toHaveBeenCalledWith('save_admin_package_images', {
+    expect(supabaseMock.rpc).toHaveBeenCalledWith('save_admin_package_images_v2', {
       p_package_id: 'package-uuid',
+      p_expected_updated_at: packageTimestamp,
       p_images: [
         {
           cloudinary_public_id: 'cover-id',
@@ -126,6 +129,15 @@ describe('package image service', () => {
         },
       ],
     })
+  })
+
+  it('requires and returns the package timestamp used by the optimistic image save', async () => {
+    await expect(savePackageImages('package-uuid', [], null)).rejects.toThrow('Reload the package')
+    expect(supabaseMock.rpc).not.toHaveBeenCalled()
+
+    supabaseMock.rpc.mockResolvedValue({ data: {}, error: null })
+    await expect(savePackageImages('package-uuid', [], '2026-12-19T00:00:00.000Z'))
+      .rejects.toThrow(/updated package timestamp/)
   })
 
   it('maps missing image migration and permission failures to actionable messages', () => {

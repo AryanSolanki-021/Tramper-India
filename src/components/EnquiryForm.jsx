@@ -1,4 +1,5 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 import EnquirySuccessModal from './EnquirySuccessModal'
 import TurnstileChallenge from './TurnstileChallenge'
 import {
@@ -10,6 +11,12 @@ import {
   submitEnquiry,
   validateEnquiry,
 } from '../services/enquiryService'
+import {
+  formatDepartureDate,
+  formatDeparturePrice,
+  getEffectiveDeparturePrice,
+  getUpcomingDepartureBatches,
+} from '../services/packageDepartures'
 
 const EMPTY_VALUES = {
   fullName: '',
@@ -38,6 +45,8 @@ export default function EnquiryForm({
   onAccepted,
 }) {
   const submissionInFlightRef = useRef(false)
+  const turnstileRetryButtonRef = useRef(null)
+  const restoreTurnstileFocusRef = useRef(false)
   const [values, setValues] = useState(EMPTY_VALUES)
   const [errors, setErrors] = useState({})
   const [touchedFields, setTouchedFields] = useState({})
@@ -46,11 +55,36 @@ export default function EnquiryForm({
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [successOpen, setSuccessOpen] = useState(false)
   const [idempotencyKey, setIdempotencyKey] = useState(createIdempotencyKey)
+  const [selectedBatchId, setSelectedBatchId] = useState(packageSelection?.requestedBatchId || '')
+  const [availableBatches, setAvailableBatches] = useState(packageSelection?.batches || [])
   const [turnstileToken, setTurnstileToken] = useState('')
   const [turnstileStatus, setTurnstileStatus] = useState(import.meta.env.VITE_TURNSTILE_SITE_KEY ? 'loading' : 'unavailable')
   const [turnstileResetVersion, setTurnstileResetVersion] = useState(0)
+  const [turnstileRetryVersion, setTurnstileRetryVersion] = useState(0)
   const minimumTravelDate = getEnquiryCalendarDate()
   const turnstileSiteKey = import.meta.env.VITE_TURNSTILE_SITE_KEY || ''
+  const isFixedDeparture = packageSelection?.departureType === 'fixed'
+  const upcomingBatches = isFixedDeparture
+    ? getUpcomingDepartureBatches(availableBatches)
+    : []
+  const selectedBatch = upcomingBatches.find((batch) => batch.id === selectedBatchId) || null
+
+  useEffect(() => {
+    setSelectedBatchId(packageSelection?.requestedBatchId || '')
+    setAvailableBatches(packageSelection?.batches || [])
+  }, [packageSelection?.id, packageSelection?.requestedBatchId, packageSelection?.batches])
+
+  useEffect(() => {
+    if (!restoreTurnstileFocusRef.current) return
+    if (turnstileStatus === 'challenge') {
+      document.querySelector('.enquiry-turnstile iframe')?.focus()
+    } else if (turnstileStatus === 'unavailable') {
+      turnstileRetryButtonRef.current?.focus()
+    } else {
+      return
+    }
+    restoreTurnstileFocusRef.current = false
+  }, [turnstileStatus, turnstileRetryVersion])
 
   const displayedPackageInterest = touchedFields.interestedPackage
     ? values.interestedPackage
@@ -102,6 +136,14 @@ export default function EnquiryForm({
       setSubmissionError('Please wait while we verify the selected published package.')
       return
     }
+    if (isFixedDeparture && selectedBatchId === '__needs_reselection__') {
+      setSubmissionError('Review the updated departure dates and price, then select the batch again.')
+      return
+    }
+    if (isFixedDeparture && selectedBatchId && !selectedBatch) {
+      setSubmissionError('That departure is no longer available. Select a current departure or choose a general enquiry.')
+      return
+    }
     if (turnstileStatus !== 'ready' || !turnstileToken) {
       setSubmissionError(turnstileSiteKey
         ? 'Complete the security check before submitting your enquiry.'
@@ -110,7 +152,13 @@ export default function EnquiryForm({
     }
 
     const requestSource = source === 'package_detail' && !packageSelection ? 'contact_page' : source
-    const request = createEnquiryRequest(currentValues, packageSelection, requestSource)
+    const batchSelection = selectedBatch ? {
+      ...selectedBatch,
+      effective_price: getEffectiveDeparturePrice(selectedBatch, packageSelection.price),
+      price_basis: selectedBatch.price_basis || packageSelection.priceBasis,
+      package_name: selectedBatch.package_name || packageSelection.name,
+    } : null
+    const request = createEnquiryRequest(currentValues, packageSelection, requestSource, batchSelection)
     submissionInFlightRef.current = true
     setIsSubmitting(true)
     try {
@@ -121,12 +169,29 @@ export default function EnquiryForm({
         setTouchedFields({})
         setHasSubmitted(false)
         setIdempotencyKey(createIdempotencyKey())
+        setSelectedBatchId('')
         onAccepted?.()
         setSuccessOpen(true)
       } else {
         setSubmissionError('We could not confirm that your enquiry was safely recorded. Your information has been kept in the form.')
       }
     } catch (error) {
+      if (error instanceof EnquirySubmissionError && error.status === 409 && isFixedDeparture) {
+        if (error.batch) {
+          setAvailableBatches((current) => [
+            ...current.filter((batch) => batch.id !== error.batch.id),
+            {
+              id: error.batch.id,
+              departure_date: error.batch.departureDate,
+              return_date: error.batch.returnDate,
+              price_override: error.batch.effectivePrice,
+              price_basis: error.batch.priceBasis,
+              package_name: error.batch.packageName,
+            },
+          ])
+        }
+        setSelectedBatchId('__needs_reselection__')
+      }
       setSubmissionError(error instanceof EnquirySubmissionError
         ? error.message
         : 'Your enquiry could not be confirmed. Your information has been kept in the form.')
@@ -141,6 +206,13 @@ export default function EnquiryForm({
 
   function closeSuccessModal() {
     setSuccessOpen(false)
+  }
+
+  function retryTurnstile() {
+    restoreTurnstileFocusRef.current = document.activeElement === turnstileRetryButtonRef.current
+    setTurnstileToken('')
+    setTurnstileStatus('loading')
+    setTurnstileRetryVersion((current) => current + 1)
   }
 
   return (
@@ -213,17 +285,45 @@ export default function EnquiryForm({
               {packageStatus && <span className="enquiry-package-status" role="status">{packageStatus}</span>}
             </label>
 
-            <label className="enquiry-field" htmlFor="enquiry-expectedTravelDate">
-              <span>{FIELD_LABELS.expectedTravelDate}</span>
-              <input
-                {...fieldAttributes('expectedTravelDate')}
-                type="date"
-                min={minimumTravelDate}
-                value={values.expectedTravelDate}
-                onChange={(event) => updateField('expectedTravelDate', event.target.value)}
-              />
-              {fieldError('expectedTravelDate')}
-            </label>
+            {isFixedDeparture
+              ? <label className="enquiry-field" htmlFor="enquiry-selectedBatch">
+                <span>Upcoming departure</span>
+                <select
+                  id="enquiry-selectedBatch"
+                  name="selectedBatch"
+                  value={selectedBatchId}
+                  onChange={(event) => {
+                    setSelectedBatchId(event.target.value)
+                    setSubmissionError('')
+                    setIdempotencyKey(createIdempotencyKey())
+                  }}
+                >
+                  <option value="">General enquiry (no specific departure)</option>
+                  {selectedBatchId === '__needs_reselection__' && <option value="__needs_reselection__" disabled>Review changed departure details</option>}
+                  {upcomingBatches.map((batch) => {
+                    const price = getEffectiveDeparturePrice(batch, packageSelection.price)
+                    return <option key={batch.id} value={batch.id}>
+                      {formatDepartureDate(batch.departure_date)} – {formatDepartureDate(batch.return_date)} · {formatDeparturePrice(price)}
+                    </option>
+                  })}
+                </select>
+                {selectedBatch
+                  ? <span className="enquiry-package-status" role="status">
+                    Price basis: {packageSelection.priceBasis || 'Per person'}
+                  </span>
+                  : <span className="enquiry-package-status">{upcomingBatches.length ? 'Choose a scheduled departure or continue with a general enquiry.' : 'No upcoming departures are listed. Contact us for the next schedule.'}</span>}
+              </label>
+              : <label className="enquiry-field" htmlFor="enquiry-expectedTravelDate">
+                <span>{FIELD_LABELS.expectedTravelDate}</span>
+                <input
+                  {...fieldAttributes('expectedTravelDate')}
+                  type="date"
+                  min={minimumTravelDate}
+                  value={values.expectedTravelDate}
+                  onChange={(event) => updateField('expectedTravelDate', event.target.value)}
+                />
+                {fieldError('expectedTravelDate')}
+              </label>}
 
             <label className="enquiry-field" htmlFor="enquiry-numberOfTravellers">
               <span>{FIELD_LABELS.numberOfTravellers}</span>
@@ -258,11 +358,20 @@ export default function EnquiryForm({
               <TurnstileChallenge
                 siteKey={turnstileSiteKey}
                 resetVersion={turnstileResetVersion}
+                retryVersion={turnstileRetryVersion}
                 onToken={setTurnstileToken}
                 onStatus={setTurnstileStatus}
               />
               {turnstileStatus === 'loading' && <span role="status">Loading security verification…</span>}
-              {turnstileStatus === 'unavailable' && <span role="alert">Security verification is temporarily unavailable. Please try again later.</span>}
+              {turnstileStatus === 'challenge' && <span role="status">Complete the security check to submit your enquiry.</span>}
+              {turnstileStatus === 'expired' && <div className="enquiry-turnstile-message" role="alert">
+                <span>Your security check expired. Complete it again before submitting.</span>
+                <button ref={turnstileRetryButtonRef} className="enquiry-turnstile-retry" type="button" onClick={retryTurnstile}>Retry security check</button>
+              </div>}
+              {turnstileStatus === 'unavailable' && <div className="enquiry-turnstile-message" role="alert">
+                <span>Security verification is temporarily unavailable.</span>
+                <button ref={turnstileRetryButtonRef} className="enquiry-turnstile-retry" type="button" onClick={retryTurnstile}>Retry security check</button>
+              </div>}
             </div>
             : <p className="enquiry-security-unavailable" role="status">
               Security verification is not configured. Enquiry submission is unavailable.
@@ -270,7 +379,7 @@ export default function EnquiryForm({
 
           <p className="enquiry-privacy-notice">
             By submitting this form, you agree to be contacted by TRAMPER India regarding your travel enquiry.
-            <span>Privacy Policy content is a launch requirement.</span>
+            <span><Link to="/privacy">Read the enquiry privacy notice (local review draft).</Link></span>
           </p>
 
           {submissionError && <p className="enquiry-submission-error" role="alert">{submissionError}</p>}

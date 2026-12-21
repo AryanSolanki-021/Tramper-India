@@ -1,6 +1,6 @@
 import { supabase } from '../../lib/supabase'
 
-const DESTINATION_COLUMNS = 'id, name, slug, description, cover_image_url, is_published, created_at'
+const DESTINATION_COLUMNS = 'id, name, slug, description, cover_image_url, is_published, created_at, updated_at'
 
 function createServiceError(message, code) {
   const error = new Error(message)
@@ -56,22 +56,28 @@ export async function createDestination(input) {
   return data
 }
 
-export async function updateDestination(id, input) {
+export async function updateDestination(id, input, expectedUpdatedAt = input.updated_at) {
   const payload = destinationPayload(input)
+  if (!expectedUpdatedAt) throw new Error('Reload the destination before saving changes.')
   await ensureUniqueSlug(payload.slug, id)
 
-  const { data, error } = await supabase
-    .from('destinations')
-    .update(payload)
-    .eq('id', id)
-    .select(DESTINATION_COLUMNS)
-    .single()
+  const { data, error } = await supabase.rpc('update_admin_destination', {
+    p_destination_id: id,
+    p_name: payload.name,
+    p_slug: payload.slug,
+    p_description: payload.description,
+    p_cover_image_url: payload.cover_image_url,
+    p_is_published: payload.is_published,
+    p_expected_updated_at: expectedUpdatedAt,
+  })
 
   if (error) throw error
-  return data
+  if (!data?.destination?.id) throw new Error('Supabase did not return the updated destination record.')
+  return data.destination
 }
 
-export async function deleteDestination(id) {
+export async function deleteDestination(id, expectedUpdatedAt) {
+  if (!expectedUpdatedAt) throw new Error('Reload the destination before deleting it.')
   const { count, error: packageError } = await supabase
     .from('packages')
     .select('id', { count: 'exact', head: true })
@@ -88,14 +94,13 @@ export async function deleteDestination(id) {
     )
   }
 
-  const { data, error: deleteError } = await supabase
-    .from('destinations')
-    .delete()
-    .eq('id', id)
-    .select('id')
-    .single()
+  const { data, error: deleteError } = await supabase.rpc('delete_admin_destination', {
+    p_destination_id: id,
+    p_expected_updated_at: expectedUpdatedAt,
+  })
 
   if (deleteError) throw deleteError
+  if (data?.id !== id) throw new Error('Supabase did not confirm the destination deletion.')
   return data
 }
 

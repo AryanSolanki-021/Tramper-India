@@ -1,5 +1,10 @@
 import { supabase } from '../lib/supabase'
 import { parseTextEntries } from './packageDetails'
+import {
+  formatDeparturePrice,
+  getEffectiveDeparturePrice,
+  getUpcomingDepartureBatches,
+} from './packageDepartures'
 
 const DESTINATION_COLUMNS = 'id, name, slug, description, cover_image_url, is_published, created_at'
 const PACKAGE_COLUMNS = [
@@ -22,6 +27,7 @@ const PACKAGE_COLUMNS = [
   'gallery_image_urls',
   'status',
   'is_featured',
+  'departure_type',
   'created_at',
   'updated_at',
   'destination:destinations!inner(id, name, slug, description, cover_image_url, is_published)',
@@ -40,7 +46,7 @@ function formatPrice(price) {
   return `₹${amount.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`
 }
 
-function mapPackageRecord(record, imageRows = [], itinerary = []) {
+function mapPackageRecord(record, imageRows = [], itinerary = [], batchRows = []) {
   const destination = relatedDestination(record.destination)
   const coverImage = imageRows.find((image) => image.image_type === 'cover') || (
     record.cover_image_url
@@ -69,6 +75,15 @@ function mapPackageRecord(record, imageRows = [], itinerary = []) {
   }
   galleryImages.sort((left, right) => left.sort_order - right.sort_order)
 
+  const upcomingDepartures = getUpcomingDepartureBatches(batchRows)
+  const priceCandidates = upcomingDepartures
+    .map((batch) => getEffectiveDeparturePrice(batch, record.price))
+    .filter((price) => price !== null && Number.isFinite(price))
+  const fixedDeparture = record.departure_type === 'fixed'
+  const startingPrice = fixedDeparture
+    ? priceCandidates.length ? formatDeparturePrice(Math.min(...priceCandidates)) : 'Dates to be announced'
+    : formatPrice(record.price)
+
   return {
     id: record.id,
     slug: record.slug,
@@ -80,7 +95,7 @@ function mapPackageRecord(record, imageRows = [], itinerary = []) {
     category: record.category || '',
     durationDays: record.duration_days ?? null,
     durationNights: record.duration_nights ?? null,
-    startingPrice: formatPrice(record.price),
+    startingPrice,
     price: record.price === null || record.price === undefined ? null : Number(record.price),
     priceBasis: record.price_basis || '',
     image: coverImage?.secure_url || null,
@@ -92,6 +107,9 @@ function mapPackageRecord(record, imageRows = [], itinerary = []) {
     exclusions: parseTextEntries(record.exclusions),
     notes: parseTextEntries(record.notes),
     pricingTerms: record.pricing_terms || '',
+    departureType: fixedDeparture ? 'fixed' : 'flexible',
+    upcomingDepartures,
+    nearestDepartureDate: upcomingDepartures[0]?.departure_date || null,
     itinerary: itinerary.map((day) => ({
       id: day.id,
       dayNumber: day.day_number,
@@ -132,14 +150,40 @@ async function getImageRows(packageIds) {
 
 async function mapPackageRecords(records) {
   if (!records.length) return []
-  const imageRows = await getImageRows(records.map((record) => record.id))
+  const [imageRows, batchRows] = await Promise.all([
+    getImageRows(records.map((record) => record.id)),
+    getBatchRows(records.filter((record) => record.departure_type === 'fixed').map((record) => record.id)),
+  ])
   const imagesByPackage = new Map()
   for (const image of imageRows) {
     const images = imagesByPackage.get(image.package_id) || []
     images.push(image)
     imagesByPackage.set(image.package_id, images)
   }
-  return records.map((record) => mapPackageRecord(record, imagesByPackage.get(record.id) || []))
+  const batchesByPackage = new Map()
+  for (const batch of batchRows) {
+    const batches = batchesByPackage.get(batch.package_id) || []
+    batches.push(batch)
+    batchesByPackage.set(batch.package_id, batches)
+  }
+  return records.map((record) => mapPackageRecord(
+    record,
+    imagesByPackage.get(record.id) || [],
+    [],
+    batchesByPackage.get(record.id) || [],
+  ))
+}
+
+async function getBatchRows(packageIds) {
+  if (!packageIds.length) return []
+  const { data, error } = await supabase
+    .from('package_batches')
+    .select('id, package_id, departure_date, return_date, price_override')
+    .in('package_id', packageIds)
+    .order('departure_date', { ascending: true })
+
+  if (error) throw new Error(`Unable to load upcoming package departures: ${error.message}`)
+  return data || []
 }
 
 function publishedPackageQuery() {
@@ -211,11 +255,12 @@ export async function getPackageBySlug(slug) {
   if (error) throw new Error(`Unable to load package details: ${error.message}`)
   if (!data) return null
 
-  const [images, itinerary] = await Promise.all([
+  const [images, itinerary, batches] = await Promise.all([
     getPackageImages(data.id),
     getPackageItinerary(data.id),
+    data.departure_type === 'fixed' ? getBatchRows([data.id]) : Promise.resolve([]),
   ])
-  return mapPackageRecord(data, images, itinerary)
+  return mapPackageRecord(data, images, itinerary, batches)
 }
 
 export async function getDestinationBySlug(slug) {

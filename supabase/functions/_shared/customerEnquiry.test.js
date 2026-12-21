@@ -43,10 +43,12 @@ function createHarness(overrides = {}) {
       slug: 'synthetic-journey',
       name: 'Verified Synthetic Journey',
     })),
+    findUpcomingBatch: vi.fn(async () => null),
     insertEnquiry: vi.fn(async (record) => {
       savedRecords.push(record)
       return { id: requestId }
     }),
+    insertEnquiryWithBatch: vi.fn(async (record) => store.insertEnquiry(record)),
     ...overrides.store,
   }
   const dependencies = {
@@ -140,6 +142,97 @@ describe('customer enquiry edge handler', () => {
       crm_attempt_count: 0,
     })
     expect(store.insertEnquiry).toHaveBeenCalledTimes(1)
+  })
+
+  it('stores server-verified fixed-departure snapshots rather than client-supplied values', async () => {
+    const batch = {
+      id: 'a7aa1b22-dc23-4d34-a5b6-123456789abc',
+      departureDate: '2099-05-10',
+      returnDate: '2099-05-20',
+      effectivePrice: 24999,
+      priceBasis: 'Per person',
+      packageName: 'Verified Synthetic Journey',
+    }
+    const harness = createHarness({
+      store: {
+        findPublishedPackage: vi.fn(async () => ({
+          id: packageId,
+          slug: 'synthetic-journey',
+          name: 'Verified Synthetic Journey',
+          departureType: 'fixed',
+          price: 25000,
+          priceBasis: 'Per person',
+        })),
+        findUpcomingBatch: vi.fn(async () => batch),
+      },
+    })
+    const payload = {
+      ...validPayload,
+      expectedTravelDate: batch.departureDate,
+      batchSelection: {
+        id: batch.id,
+        departureDate: batch.departureDate,
+        returnDate: batch.returnDate,
+        effectivePrice: batch.effectivePrice,
+        priceBasis: batch.priceBasis,
+        packageName: batch.packageName,
+      },
+    }
+
+    const response = await harness.handler(makeRequest(payload))
+    expect(response.status).toBe(200)
+    expect(harness.savedRecords[0]).toMatchObject({
+      selected_batch_id: batch.id,
+      departure_type_snapshot: 'fixed',
+      departure_date_snapshot: batch.departureDate,
+      return_date_snapshot: batch.returnDate,
+      effective_price_snapshot: batch.effectivePrice,
+      price_basis_snapshot: batch.priceBasis,
+      package_name_snapshot: batch.packageName,
+      expected_travel_date: batch.departureDate,
+    })
+  })
+
+  it('requires confirmation again when the server sees changed batch pricing', async () => {
+    const harness = createHarness({
+      store: {
+        findPublishedPackage: vi.fn(async () => ({
+          id: packageId,
+          slug: 'synthetic-journey',
+          name: 'Verified Synthetic Journey',
+          departureType: 'fixed',
+          price: 25000,
+          priceBasis: 'Per person',
+        })),
+        findUpcomingBatch: vi.fn(async () => ({
+          id: 'a7aa1b22-dc23-4d34-a5b6-123456789abc',
+          departureDate: '2099-05-10',
+          returnDate: '2099-05-20',
+          effectivePrice: 25999,
+          priceBasis: 'Per person',
+          packageName: 'Verified Synthetic Journey',
+        })),
+      },
+    })
+    const response = await harness.handler(makeRequest({
+      ...validPayload,
+      expectedTravelDate: '2099-05-10',
+      batchSelection: {
+        id: 'a7aa1b22-dc23-4d34-a5b6-123456789abc',
+        departureDate: '2099-05-10',
+        returnDate: '2099-05-20',
+        effectivePrice: 24999,
+        priceBasis: 'Per person',
+        packageName: 'Verified Synthetic Journey',
+      },
+    }))
+
+    expect(response.status).toBe(409)
+    await expect(responseBody(response)).resolves.toMatchObject({
+      error: expect.stringContaining('changed'),
+      batch: { effectivePrice: 25999 },
+    })
+    expect(harness.store.insertEnquiryWithBatch).not.toHaveBeenCalled()
   })
 
   it('queues automatic sync after storage without making submission depend on the worker', async () => {

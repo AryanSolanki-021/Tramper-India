@@ -95,6 +95,58 @@ describe('enquiry service', () => {
       })
   })
 
+  it('includes selected departure snapshots and adopts the server-updated batch on conflict', async () => {
+    const packageIdentity = { id: 'package-1', slug: 'himalayan-escape', name: 'Himalayan Escape' }
+    const batch = {
+      id: 'batch-1',
+      departure_date: '2099-05-10',
+      return_date: '2099-05-20',
+      price_override: 24999,
+      price_basis: 'Per person',
+      package_name: 'Himalayan Escape',
+    }
+    expect(createEnquiryRequest(validValues, packageIdentity, 'package_detail', {
+      ...batch,
+      effective_price: 24999,
+    })).toMatchObject({
+      expectedTravelDate: '2099-05-10',
+      batchSelection: {
+        id: 'batch-1',
+        departureDate: '2099-05-10',
+        effectivePrice: 24999,
+        packageName: 'Himalayan Escape',
+      },
+    })
+
+    functionsMock.invoke.mockResolvedValue({
+      data: null,
+      error: {
+        context: {
+          status: 409,
+          json: async () => ({
+            batch: {
+              id: 'batch-1',
+              departureDate: '2099-05-11',
+              returnDate: '2099-05-21',
+              effectivePrice: 25999,
+            },
+          }),
+        },
+      },
+    })
+    await expect(submitEnquiry(validValues, {
+      idempotencyKey: 'c36bb7d5-5077-4a46-951a-1e18e1736687',
+      turnstileToken: 'challenge-token',
+    })).rejects.toMatchObject({
+      status: 409,
+      batch: {
+        id: 'batch-1',
+        departureDate: '2099-05-11',
+        effectivePrice: 25999,
+      },
+    })
+  })
+
   it('submits the request with its idempotency key and Turnstile token', async () => {
     const response = { accepted: true, persisted: true, enquiryReference: 'enquiry-id' }
     functionsMock.invoke.mockResolvedValue({ data: response, error: null })

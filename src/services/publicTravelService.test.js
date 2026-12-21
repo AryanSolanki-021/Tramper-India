@@ -139,6 +139,43 @@ describe('public travel service', () => {
     ])
   })
 
+  it('uses eligible fixed-batch prices for public starting prices and hides expired batches', async () => {
+    const packageRow = {
+      id: 'fixed-package',
+      name: 'Yatra',
+      slug: 'yatra',
+      destination_id: 'destination-uuid',
+      price: 25000,
+      price_basis: 'Per person',
+      departure_type: 'fixed',
+      status: 'published',
+      is_featured: false,
+      destination: { id: 'destination-uuid', name: 'Uttarakhand', slug: 'uttarakhand', is_published: true },
+    }
+    const packageQuery = createQuery({ data: [packageRow], error: null })
+    const imageQuery = createQuery({ data: [], error: null })
+    const batchQuery = createQuery({
+      data: [
+        { id: 'old', package_id: packageRow.id, departure_date: '2020-01-01', return_date: '2020-01-02', price_override: 10000 },
+        { id: 'upcoming', package_id: packageRow.id, departure_date: '2099-05-10', return_date: '2099-05-20', price_override: 24000 },
+        { id: 'fallback', package_id: packageRow.id, departure_date: '2099-06-10', return_date: '2099-06-20', price_override: null },
+      ],
+      error: null,
+    })
+    supabaseMock.from.mockImplementation((table) => {
+      if (table === 'packages') return packageQuery
+      if (table === 'package_batches') return batchQuery
+      return imageQuery
+    })
+
+    const [item] = await getPublishedPackages()
+    expect(item.departureType).toBe('fixed')
+    expect(item.startingPrice).toBe('₹24,000')
+    expect(item.nearestDepartureDate).toBe('2099-05-10')
+    expect(item.upcomingDepartures.map((batch) => batch.id)).toEqual(['upcoming', 'fallback'])
+    expect(batchQuery.in).toHaveBeenCalledWith('package_id', [packageRow.id])
+  })
+
   it('loads notes, pricing terms, and multiline list entries without querying departure data', async () => {
     const packageRow = {
       id: 'package-uuid',

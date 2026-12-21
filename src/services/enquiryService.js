@@ -92,7 +92,7 @@ export function validateEnquiry(values, today = new Date()) {
   return errors
 }
 
-export function createEnquiryRequest(values, packageIdentity, source) {
+export function createEnquiryRequest(values, packageIdentity, source, batchSelection = null) {
   const errors = validateEnquiry(values)
   if (Object.keys(errors).length > 0) throw new Error('Correct the enquiry form fields before creating a request.')
 
@@ -107,20 +107,32 @@ export function createEnquiryRequest(values, packageIdentity, source) {
     mobileNumber: normalizeMobileNumber(values.mobileNumber),
     email: email || null,
     interestedPackage: interestedPackage || null,
-    expectedTravelDate: expectedTravelDate || null,
+    expectedTravelDate: batchSelection?.departure_date || expectedTravelDate || null,
     numberOfTravellers: numberOfTravellers ? Number(numberOfTravellers) : null,
     message: message || null,
     packageIdentity: packageIdentity
       ? { id: packageIdentity.id, slug: packageIdentity.slug }
       : null,
     source: VALID_SOURCES.has(source) ? source : 'contact_page',
+    ...(batchSelection ? {
+      batchSelection: {
+        id: batchSelection.id,
+        departureDate: batchSelection.departure_date,
+        returnDate: batchSelection.return_date,
+        effectivePrice: batchSelection.effective_price,
+        priceBasis: batchSelection.price_basis || '',
+        packageName: batchSelection.package_name,
+      },
+    } : {}),
   }
 }
 
 export class EnquirySubmissionError extends Error {
-  constructor(message) {
+  constructor(message, { batch = null, status = 0 } = {}) {
     super(message)
     this.name = 'EnquirySubmissionError'
+    this.batch = batch
+    this.status = status
   }
 }
 
@@ -130,7 +142,7 @@ export function createIdempotencyKey() {
 
 function submissionErrorMessage(status) {
   if (status === 400) return 'Please check the enquiry details and security check, then try again.'
-  if (status === 409) return 'This submission could not be confirmed. Please refresh the security check and retry.'
+  if (status === 409) return 'The selected departure or enquiry reference changed. Review the current details and try again.'
   if (status === 429) return 'Too many attempts. Please wait a little while before trying again.'
   if (status === 503) return 'Enquiry submission is temporarily unavailable. Your details have been kept in the form.'
   return 'Your enquiry could not be confirmed. Check your connection and retry; your details have been kept in the form.'
@@ -148,7 +160,18 @@ export async function submitEnquiry(request, { idempotencyKey, turnstileToken })
 
   if (error) {
     const status = Number.isInteger(error.context?.status) ? error.context.status : 0
-    throw new EnquirySubmissionError(submissionErrorMessage(status))
+    if (status === 409 && typeof error.context?.json === 'function') {
+      try {
+        const payload = await error.context.json()
+        throw new EnquirySubmissionError(
+          submissionErrorMessage(status),
+          { batch: payload?.batch || null, status },
+        )
+      } catch (parseError) {
+        if (parseError instanceof EnquirySubmissionError) throw parseError
+      }
+    }
+    throw new EnquirySubmissionError(submissionErrorMessage(status), { status })
   }
   if (data?.accepted !== true || data?.persisted !== true || typeof data?.enquiryReference !== 'string') {
     throw new EnquirySubmissionError('The server did not confirm that your enquiry was safely recorded. Your details have been kept in the form.')

@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const { supabaseMock } = vi.hoisted(() => ({
   supabaseMock: {
     from: vi.fn(),
+    rpc: vi.fn(),
   },
 }))
 
@@ -22,14 +23,14 @@ describe('destinations service', () => {
   })
 
   it('fetches all schema-supported fields in newest-first order', async () => {
-    const records = [{ id: 'destination-id', name: 'Ladakh', is_published: false }]
+    const records = [{ id: 'destination-id', name: 'Ladakh', is_published: false, updated_at: '2026-12-19T00:00:00.000Z' }]
     const order = vi.fn().mockResolvedValue({ data: records, error: null })
     const select = vi.fn(() => ({ order }))
     supabaseMock.from.mockReturnValue({ select })
 
     await expect(fetchDestinations()).resolves.toEqual(records)
     expect(supabaseMock.from).toHaveBeenCalledWith('destinations')
-    expect(select).toHaveBeenCalledWith('id, name, slug, description, cover_image_url, is_published, created_at')
+    expect(select).toHaveBeenCalledWith('id, name, slug, description, cover_image_url, is_published, created_at, updated_at')
     expect(order).toHaveBeenCalledWith('created_at', { ascending: false })
   })
 
@@ -70,31 +71,32 @@ describe('destinations service', () => {
 
   it('updates by destination UUID and excludes the current record from slug checks', async () => {
     const destinationId = 'destination-uuid'
-    const updated = { id: destinationId, name: 'Updated', slug: 'updated', is_published: true }
-    const single = vi.fn().mockResolvedValue({ data: updated, error: null })
-    const selectUpdate = vi.fn(() => ({ single }))
-    const eqUpdate = vi.fn(() => ({ select: selectUpdate }))
-    const update = vi.fn(() => ({ eq: eqUpdate }))
+    const updatedAt = '2026-12-19T00:00:00.000Z'
+    const updated = { id: destinationId, name: 'Updated', slug: 'updated', is_published: true, updated_at: '2026-12-19T00:00:00.000001Z' }
+    supabaseMock.rpc.mockResolvedValue({ data: { destination: updated }, error: null })
     const maybeSingle = vi.fn().mockResolvedValue({ data: null, error: null })
     const neq = vi.fn(() => ({ maybeSingle }))
     const eqCheck = vi.fn(() => ({ neq }))
     const selectCheck = vi.fn(() => ({ eq: eqCheck }))
-    supabaseMock.from.mockImplementation(() => ({ select: selectCheck, update }))
+    supabaseMock.from.mockReturnValue({ select: selectCheck })
 
     await expect(updateDestination(destinationId, {
       name: 'Updated',
       slug: 'updated',
       is_published: true,
-    })).resolves.toEqual(updated)
+    }, updatedAt)).resolves.toEqual(updated)
     expect(neq).toHaveBeenCalledWith('id', destinationId)
-    expect(update).toHaveBeenCalledWith({
-      name: 'Updated',
-      slug: 'updated',
-      description: null,
-      cover_image_url: null,
-      is_published: true,
+    expect(supabaseMock.rpc).toHaveBeenCalledWith('update_admin_destination', {
+      p_destination_id: destinationId,
+      p_name: 'Updated',
+      p_slug: 'updated',
+      p_description: null,
+      p_cover_image_url: null,
+      p_is_published: true,
+      p_expected_updated_at: updatedAt,
     })
-    expect(eqUpdate).toHaveBeenCalledWith('id', destinationId)
+    await expect(updateDestination(destinationId, { name: 'Updated', slug: 'updated' }))
+      .rejects.toThrow('Reload the destination')
   })
 
   it('refuses deletion when a package references the destination', async () => {
@@ -103,7 +105,7 @@ describe('destinations service', () => {
     const remove = vi.fn()
     supabaseMock.from.mockReturnValue({ select, delete: remove })
 
-    await expect(deleteDestination('destination-id')).rejects.toMatchObject({
+    await expect(deleteDestination('destination-id', '2026-12-19T00:00:00.000Z')).rejects.toMatchObject({
       code: 'DESTINATION_HAS_PACKAGES',
     })
     expect(supabaseMock.from).toHaveBeenCalledWith('packages')
@@ -111,21 +113,21 @@ describe('destinations service', () => {
     expect(destinationErrorMessage({ code: '23503' })).toContain('Reassign or archive')
   })
 
-  it('deletes an unreferenced destination by UUID', async () => {
+  it('deletes an unreferenced destination through the optimistic-concurrency RPC', async () => {
     const removed = { id: 'destination-id' }
-    const single = vi.fn().mockResolvedValue({ data: removed, error: null })
-    const selectDelete = vi.fn(() => ({ single }))
-    const eqDelete = vi.fn(() => ({ select: selectDelete }))
-    const remove = vi.fn(() => ({ eq: eqDelete }))
+    const updatedAt = '2026-12-19T00:00:00.000Z'
     const eqPackage = vi.fn().mockResolvedValue({ count: 0, error: null })
     const selectPackage = vi.fn(() => ({ eq: eqPackage }))
-    supabaseMock.from.mockImplementation((table) => table === 'packages'
-      ? { select: selectPackage }
-      : { delete: remove })
+    supabaseMock.from.mockReturnValue({ select: selectPackage })
+    supabaseMock.rpc.mockResolvedValue({ data: removed, error: null })
 
-    await expect(deleteDestination(removed.id)).resolves.toEqual(removed)
+    await expect(deleteDestination(removed.id, updatedAt)).resolves.toEqual(removed)
     expect(eqPackage).toHaveBeenCalledWith('destination_id', removed.id)
-    expect(eqDelete).toHaveBeenCalledWith('id', removed.id)
+    expect(supabaseMock.rpc).toHaveBeenCalledWith('delete_admin_destination', {
+      p_destination_id: removed.id,
+      p_expected_updated_at: updatedAt,
+    })
+    await expect(deleteDestination(removed.id)).rejects.toThrow('Reload the destination')
   })
 
   it('reports database permission failures without masking them', async () => {

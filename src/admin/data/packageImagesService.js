@@ -95,8 +95,9 @@ export async function fetchPackageImages(packageId) {
   return data
 }
 
-export async function savePackageImages(packageId, images) {
+export async function savePackageImages(packageId, images, expectedUpdatedAt) {
   if (!packageId) throw new Error('Save the package before saving its images.')
+  if (!expectedUpdatedAt) throw new Error('Reload the package before saving its images.')
 
   let nextGalleryOrder = 0
   const rows = []
@@ -118,11 +119,16 @@ export async function savePackageImages(packageId, images) {
     }
   }
 
-  const { error } = await supabase.rpc('save_admin_package_images', {
+  const { data, error } = await supabase.rpc('save_admin_package_images_v2', {
     p_package_id: packageId,
     p_images: rows,
+    p_expected_updated_at: expectedUpdatedAt,
   })
   if (error) throw error
+  if (typeof data?.updated_at !== 'string' || !Number.isFinite(Date.parse(data.updated_at))) {
+    throw new Error('Supabase did not return the updated package timestamp after saving its images.')
+  }
+  return data.updated_at
 }
 
 export function packageImageErrorMessage(error) {

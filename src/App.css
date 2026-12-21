@@ -418,6 +418,29 @@ html { scroll-behavior: smooth; }
   .destination-carousel .swiper-wrapper { transition-duration: 0.01ms !important; }
 }
 
+.card-image .fixed-departure-badge { left: auto; right: 14px; background: rgba(255,255,255,.92); color: #8b4d2a; letter-spacing: .04em; }
+.card-next-departure { display: flex; align-items: center; gap: 6px; min-height: 18px; margin: -4px 0 12px; color: var(--muted); font-size: 11px; }
+.section.upcoming-departures-section { padding-block: clamp(56px, 7vw, 82px); }
+.upcoming-departures-section .section-heading { margin-bottom: clamp(24px, 3vw, 36px); }
+.upcoming-departure-grid { display: grid; gap: 12px; max-width: 1000px; margin: 0 auto; }
+.upcoming-departure-card { display: grid; grid-template-columns: auto minmax(0, 1.25fr) minmax(130px, .75fr) auto; align-items: center; gap: 14px; border: 1px solid var(--line); border-radius: 12px; padding: 18px 22px; background: white; box-shadow: 0 10px 24px rgba(65, 43, 28, .04); }
+.upcoming-departure-card > svg { color: var(--orange); }
+.upcoming-departure-dates, .upcoming-departure-price { display: grid; gap: 5px; min-width: 0; }
+.upcoming-departure-dates strong { overflow-wrap: anywhere; font-size: 14px; }
+.upcoming-departure-dates span, .upcoming-departure-price span { color: var(--muted); font-size: 11px; }
+.upcoming-departure-price strong { color: var(--orange); font-size: 17px; }
+.upcoming-departure-card .button { min-height: 48px; justify-self: end; padding-inline: 20px; white-space: nowrap; }
+.no-upcoming-departures { display: grid; justify-items: center; gap: 12px; color: var(--muted); text-align: center; }
+.no-upcoming-departures p { margin: 0; }
+.enquiry-field select { display: block; width: 100%; min-width: 0; min-height: 46px; border: 1px solid #d8cec4; border-radius: 6px; padding: 11px 12px; background: #fffdfa; color: var(--ink); font: inherit; font-size: 14px; font-weight: 400; }
+.enquiry-field select:focus { border-color: var(--orange); outline: 3px solid rgba(255, 95, 1, .16); outline-offset: 1px; }
+
+@media (max-width: 680px) {
+  .upcoming-departure-card { grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 10px 12px; padding: 16px; }
+  .upcoming-departure-price { grid-column: 2; }
+  .upcoming-departure-card .button { grid-column: 1 / -1; width: 100%; min-height: 48px; justify-content: center; margin-top: 2px; padding-inline: 20px; }
+}
+
 /* Refined spacing and viewport constraints */
 html, body, #root { max-width: 100%; }
 body { overflow-x: clip; }
@@ -674,10 +697,14 @@ body { overflow-x: clip; }
 .enquiry-field-hint, .enquiry-package-status { color: var(--muted); font-size: 11px; font-weight: 400; line-height: 1.5; }
 .enquiry-message-field { grid-column: 1 / -1; }
 .enquiry-security-check { display: grid; min-width: 0; gap: 8px; color: var(--muted); font-size: 11px; line-height: 1.5; }
-.enquiry-turnstile { min-width: 0; max-width: 100%; overflow: hidden; }
+.enquiry-turnstile { display: flex; width: 100%; min-width: 0; max-width: 100%; align-items: flex-start; overflow: visible; }
+.enquiry-turnstile-message { display: flex; min-width: 0; align-items: center; flex-wrap: wrap; gap: 8px 12px; color: #8e2118; }
+.enquiry-turnstile-retry { min-height: 40px; border: 1px solid #d6a29c; border-radius: 6px; padding: 0 12px; background: #fff; color: #8e2118; font: inherit; font-weight: 700; }
+.enquiry-turnstile-retry:focus-visible { outline: 3px solid rgba(180, 35, 24, .24); outline-offset: 2px; }
 .enquiry-security-unavailable { margin: 0; border-left: 3px solid #b42318; padding: 10px 12px; background: #fff5f4; color: #8e2118; font-size: 12px; line-height: 1.6; }
 .enquiry-privacy-notice { display: grid; gap: 5px; margin: 0; color: var(--muted); font-size: 11px; line-height: 1.6; }
-.enquiry-privacy-notice span { color: #7a4b2d; }
+.enquiry-privacy-notice a { width: fit-content; color: #7a4b2d; text-decoration: underline; text-underline-offset: 2px; }
+.enquiry-privacy-notice a:focus-visible { outline: 2px solid var(--orange); outline-offset: 3px; }
 .enquiry-submission-error { margin: 0; border: 1px solid #e4b7b2; border-radius: 6px; padding: 11px 12px; background: #fff5f4; color: #8e2118; font-size: 12px; line-height: 1.6; }
 .enquiry-submit-button { width: 100%; min-height: 50px; padding: 10px 18px; text-align: center; }
 .enquiry-submit-button:disabled { cursor: wait; opacity: .7; }
@@ -690,6 +717,17 @@ body { overflow-x: clip; }
 .contact-back-home { width: auto; min-width: 154px; min-height: 46px; gap: 10px; padding: 0 20px; text-decoration: none; }
 .contact-back-home svg { flex: 0 0 auto; }
 .contact-back-home:focus-visible, .enquiry-submit-button:focus-visible { outline: 3px solid rgba(255, 95, 1, .32); outline-offset: 3px; }
+.privacy-notice-section { background: var(--ivory); }
+.privacy-notice-content { width: min(820px, 100%); margin-inline: auto; border: 1px solid var(--line); border-radius: 12px; padding: clamp(24px, 5vw, 52px); background: white; box-shadow: var(--shadow); }
+.privacy-notice-content > .eyebrow { color: var(--orange); }
+.privacy-notice-content h1 { margin: 12px 0 16px; font-family: var(--heading); font-size: clamp(32px, 5vw, 48px); line-height: 1.08; letter-spacing: -.045em; }
+.privacy-notice-content section { margin-top: 28px; }
+.privacy-notice-content h2 { margin: 0 0 8px; font-family: var(--heading); font-size: 20px; }
+.privacy-notice-content p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.75; }
+.privacy-notice-content .privacy-notice-review { border-left: 3px solid var(--orange); padding: 10px 14px; background: #fff7f1; color: var(--ink); }
+.privacy-contact-details { display: grid; justify-items: start; gap: 8px; color: var(--muted); font-size: 13px; font-style: normal; line-height: 1.6; }
+.privacy-contact-details a { color: #7a4b2d; text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }
+.privacy-contact-details a:focus-visible { outline: 2px solid var(--orange); outline-offset: 3px; }
 .enquiry-modal-backdrop { position: fixed; z-index: 100; inset: 0; display: grid; place-items: center; overflow-y: auto; padding: 20px; background: rgba(23, 23, 23, .62); }
 .enquiry-success-modal { width: min(100%, 480px); display: grid; justify-items: center; gap: 16px; border: 1px solid var(--line); border-radius: 14px; padding: clamp(24px, 6vw, 40px); background: var(--ivory); box-shadow: 0 24px 70px rgba(0, 0, 0, .24); text-align: center; }
 .enquiry-success-brand { color: var(--ink); font-family: var(--heading); font-size: 12px; font-weight: 800; letter-spacing: .14em; }

@@ -1,4 +1,8 @@
 import { supabase } from '../../lib/supabase'
+import {
+  getDepartureCalendarDate,
+  validateDepartureBatches,
+} from '../../services/packageDepartures'
 
 const PACKAGE_COLUMNS = [
   'id',
@@ -20,6 +24,7 @@ const PACKAGE_COLUMNS = [
   'gallery_image_urls',
   'status',
   'is_featured',
+  'departure_type',
   'created_at',
   'updated_at',
   'destination:destinations(name,is_published,cover_image_url)',
@@ -39,23 +44,37 @@ export async function fetchPackages() {
   if (error) throw error
   if (!data.length) return data
 
-  const { data: imageRows, error: imageError } = await supabase
-    .from('package_images')
-    .select('package_id, cloudinary_public_id, secure_url, alt_text, image_type, sort_order')
-    .in('package_id', data.map((item) => item.id))
-    .order('sort_order', { ascending: true })
-
-  if (imageError) throw imageError
+  const [imageResult, batchResult] = await Promise.all([
+    supabase.from('package_images')
+      .select('package_id, cloudinary_public_id, secure_url, alt_text, image_type, sort_order')
+      .in('package_id', data.map((item) => item.id))
+      .order('sort_order', { ascending: true }),
+    supabase.from('package_batches')
+      .select('id, package_id, departure_date, return_date, price_override, created_at, updated_at')
+      .in('package_id', data.map((item) => item.id))
+      .order('departure_date', { ascending: true }),
+  ])
+  if (imageResult.error) throw imageResult.error
+  if (batchResult.error) throw batchResult.error
+  const imageRows = imageResult.data || []
+  const batchRows = batchResult.data || []
   const imagesByPackage = new Map()
   for (const image of imageRows) {
     const images = imagesByPackage.get(image.package_id) || []
     images.push(image)
     imagesByPackage.set(image.package_id, images)
   }
+  const batchesByPackage = new Map()
+  for (const batch of batchRows) {
+    const batches = batchesByPackage.get(batch.package_id) || []
+    batches.push(batch)
+    batchesByPackage.set(batch.package_id, batches)
+  }
 
   return data.map((item) => {
     const images = imagesByPackage.get(item.id) || []
-    if (!images.length) return item
+    const batches = batchesByPackage.get(item.id) || []
+    if (!images.length) return { ...item, batches }
     const cover = images.find((image) => image.image_type === 'cover')
     const galleryEntries = images
       .filter((image) => image.image_type === 'gallery')
@@ -67,6 +86,7 @@ export async function fetchPackages() {
     galleryEntries.sort((left, right) => left.sort_order - right.sort_order)
     return {
       ...item,
+      batches,
       cover_image_url: cover?.secure_url || item.cover_image_url || null,
       gallery_image_urls: galleryEntries.map((image) => image.secure_url),
     }
@@ -74,7 +94,7 @@ export async function fetchPackages() {
 }
 
 export async function fetchPackageWithItinerary(id) {
-  const [packageResult, itineraryResult, imageResult] = await Promise.all([
+  const [packageResult, itineraryResult, imageResult, batchResult] = await Promise.all([
     supabase.from('packages').select(PACKAGE_COLUMNS).eq('id', id).single(),
     supabase.from('itinerary_days')
       .select('id, package_id, day_number, title, description, overnight_location')
@@ -84,11 +104,16 @@ export async function fetchPackageWithItinerary(id) {
       .select('package_id, cloudinary_public_id, secure_url, alt_text, image_type, sort_order')
       .eq('package_id', id)
       .order('sort_order', { ascending: true }),
+    supabase.from('package_batches')
+      .select('id, package_id, departure_date, return_date, price_override, created_at, updated_at')
+      .eq('package_id', id)
+      .order('departure_date', { ascending: true }),
   ])
 
   if (packageResult.error) throw packageResult.error
   if (itineraryResult.error) throw itineraryResult.error
   if (imageResult.error) throw imageResult.error
+  if (batchResult.error) throw batchResult.error
 
   const images = imageResult.data || []
   const coverImage = images.find((image) => image.image_type === 'cover') || (
@@ -120,13 +145,14 @@ export async function fetchPackageWithItinerary(id) {
   return {
     package: packageResult.data,
     itinerary: itineraryResult.data,
+    batches: batchResult.data || [],
     images,
     coverImage,
     galleryImages,
   }
 }
 
-export async function savePackageWithItinerary(packageId, input, itinerary) {
+export async function savePackageWithItinerary(packageId, input, itinerary, expectedUpdatedAt = null) {
   const slug = slugifyPackage(input.slug)
   if (!input.name?.trim()) throw new Error('Package name is required.')
   if (!input.destination_id) throw new Error('Select a valid destination.')
@@ -148,6 +174,25 @@ export async function savePackageWithItinerary(packageId, input, itinerary) {
   if (!['draft', 'published', 'archived'].includes(input.status || 'draft')) {
     throw new Error('Select a valid package status.')
   }
+  const batches = (input.batches || [])
+    .filter((batch) => batch.departure_date || batch.return_date)
+    .map((batch) => ({
+      id: batch.id || null,
+      departure_date: batch.departure_date || '',
+      return_date: batch.return_date || '',
+      price_override: batch.price_override === '' || batch.price_override === null || batch.price_override === undefined
+        ? null
+        : Number(batch.price_override),
+    }))
+    .sort((left, right) => left.departure_date.localeCompare(right.departure_date))
+  const batchErrors = validateDepartureBatches(batches, {
+    today: getDepartureCalendarDate(),
+    allowIncomplete: (input.status || 'draft') !== 'published',
+    requireUpcoming: input.departure_type === 'fixed' && input.status === 'published',
+    packagePrice: price,
+  })
+  if (batchErrors.length) throw new Error(batchErrors[0])
+  const persistedBatches = batches.filter((batch) => batch.departure_date && batch.return_date)
 
   const packagePayload = {
     p_package_id: packageId || null,
@@ -175,31 +220,38 @@ export async function savePackageWithItinerary(packageId, input, itinerary) {
       description: day.description,
       overnight_location: day.overnight_location || null,
     })),
+    p_expected_updated_at: expectedUpdatedAt,
+    p_departure_type: input.departure_type || 'flexible',
+    p_batches: persistedBatches,
   }
 
-  const { data, error } = await supabase.rpc('save_admin_package_with_itinerary', packagePayload)
+  const { data, error } = await supabase.rpc('save_admin_package_with_departures', packagePayload)
   if (error) throw error
   if (!data?.package?.id) throw new Error('Supabase did not return the saved package record.')
   return data
 }
 
-export async function setPackageStatus(id, status) {
+export async function setPackageStatus(id, status, expectedUpdatedAt) {
   if (!['draft', 'published', 'archived'].includes(status)) {
     throw new Error('Select a valid package status.')
   }
+  if (!expectedUpdatedAt) throw new Error('Reload the package before changing its status.')
 
-  const { data, error } = await supabase
-    .from('packages')
-    .update({ status, updated_at: new Date().toISOString() })
-    .eq('id', id)
-    .select(PACKAGE_COLUMNS)
-    .single()
+  const { data, error } = await supabase.rpc('set_admin_package_status', {
+    p_package_id: id,
+    p_status: status,
+    p_expected_updated_at: expectedUpdatedAt,
+  })
 
   if (error) throw error
-  return data
+  if (!data?.package?.id) throw new Error('Supabase did not return the updated package record.')
+  return data.package
 }
 
 export function packageErrorMessage(error) {
+  if (error?.code === '23505' && /departure dates/i.test(error.message || '')) {
+    return 'Departure dates must be unique within a package.'
+  }
   if (error?.code === '23505' && (
     error.constraint === 'itinerary_days_package_day_number_uidx'
     || /itinerary day numbers/i.test(error.message || '')
@@ -211,8 +263,9 @@ export function packageErrorMessage(error) {
     return `Supabase permission error: ${error.message}`
   }
   if (error?.code === 'PGRST202') {
-    return 'Package saving is not configured yet. Apply the package-management SQL migration, then try again.'
+    return 'Package saving is not configured yet. Apply the latest package-management SQL migrations, then try again.'
   }
+  if (error?.code === '40001') return error.message
   if (['PGRST205', '42P01'].includes(error?.code) && /package_images/i.test(error?.message || '')) {
     return 'The package_images table is unavailable. Confirm the table and its expected columns are present in Supabase.'
   }

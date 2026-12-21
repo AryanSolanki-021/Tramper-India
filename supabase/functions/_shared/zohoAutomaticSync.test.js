@@ -136,6 +136,51 @@ describe('automatic Zoho enquiry synchronization', () => {
     }))
   })
 
+  it('recovers a rate-limited enquiry and creates only one Lead on retry', async () => {
+    let state = 'pending'
+    let attemptCount = 0
+    let successfulLeads = 0
+    const createLead = vi.fn(async () => {
+      if (createLead.mock.calls.length === 1) {
+        throw new ZohoSyncError('zoho_rate_limited', false)
+      }
+      successfulLeads += 1
+      return '5712345678901234567'
+    })
+    const { handler, store } = makeHarness({
+      store: {
+        claimPending: vi.fn(async () => {
+          if (state !== 'pending') return []
+          state = 'claimed'
+          attemptCount += 1
+          return [makeEnquiry({ crm_attempt_count: attemptCount })]
+        }),
+        markFailed: vi.fn(async () => {
+          state = 'pending'
+          return true
+        }),
+        markSynced: vi.fn(async () => {
+          state = 'synced'
+          return true
+        }),
+      },
+      zoho: { createLead },
+    })
+
+    const initial = await handler(makeRequest({ mode: 'trigger', enquiryId: ID }))
+    expect(await initial.json()).toMatchObject({ retrying: 1, synced: 0 })
+
+    const recovery = await handler(makeRequest({ mode: 'recover' }))
+    expect(await recovery.json()).toMatchObject({ claimed: 1, retrying: 0, synced: 1 })
+
+    const subsequentRecovery = await handler(makeRequest({ mode: 'recover' }))
+    expect(await subsequentRecovery.json()).toMatchObject({ claimed: 0, synced: 0 })
+    expect(store.markSynced).toHaveBeenCalledWith(expect.objectContaining({ enquiryId: ID }))
+    expect(createLead).toHaveBeenCalledTimes(2)
+    expect(successfulLeads).toBe(1)
+    expect(state).toBe('synced')
+  })
+
   it('leaves automatic processing disabled until an activation boundary exists', async () => {
     const { handler, store, zoho } = makeHarness({
       store: { getAutomaticSyncBoundary: vi.fn(async () => null) },

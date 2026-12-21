@@ -34,7 +34,7 @@ describe('packages service', () => {
       ? { select }
       : { select: imageSelect })
 
-    await expect(fetchPackages()).resolves.toEqual(records)
+    await expect(fetchPackages()).resolves.toEqual([{ ...records[0], batches: [] }])
     expect(supabaseMock.from).toHaveBeenCalledWith('packages')
     expect(supabaseMock.from).toHaveBeenCalledWith('package_images')
     expect(select.mock.calls[0][0]).toContain('destination:destinations(')
@@ -63,6 +63,7 @@ describe('packages service', () => {
     await expect(fetchPackageWithItinerary(packageRow.id)).resolves.toEqual({
       package: packageRow,
       itinerary: days,
+      batches: [],
       images: [],
       coverImage: null,
       galleryImages: [],
@@ -90,12 +91,15 @@ describe('packages service', () => {
       { title: 'Gulmarg', description: 'Travel to Gulmarg.' },
     ])).resolves.toEqual(saved)
 
-    expect(supabaseMock.rpc).toHaveBeenCalledWith('save_admin_package_with_itinerary', expect.objectContaining({
+    expect(supabaseMock.rpc).toHaveBeenCalledWith('save_admin_package_with_departures', expect.objectContaining({
       p_package_id: null,
       p_destination_id: 'destination-uuid',
       p_slug: 'kashmir-slowly',
       p_status: 'draft',
       p_is_featured: true,
+      p_departure_type: 'flexible',
+      p_batches: [],
+      p_expected_updated_at: null,
       p_itinerary: [
         { day_number: 1, title: 'Arrival', description: 'Arrive in Srinagar.', overnight_location: null },
         { day_number: 2, title: 'Gulmarg', description: 'Travel to Gulmarg.', overnight_location: null },
@@ -103,17 +107,83 @@ describe('packages service', () => {
     }))
   })
 
+  it('omits incomplete draft batches from the database payload while preserving them in the editor', async () => {
+    supabaseMock.rpc.mockResolvedValue({
+      data: { package: { id: 'draft-id' }, itinerary: [], batches: [] },
+      error: null,
+    })
+
+    await savePackageWithItinerary(null, {
+      name: 'Draft journey',
+      slug: 'draft-journey',
+      destination_id: 'destination-uuid',
+      duration_days: 2,
+      status: 'draft',
+      batches: [{ departure_date: '2099-05-10', return_date: '' }],
+    }, [])
+
+    expect(supabaseMock.rpc).toHaveBeenCalledWith(
+      'save_admin_package_with_departures',
+      expect.objectContaining({ p_batches: [] }),
+    )
+  })
+
+  it('saves fixed departures with stable ids and requires a priced upcoming batch for publishing', async () => {
+    const saved = { package: { id: 'existing-package', updated_at: '2026-12-18T00:00:00.000Z' }, itinerary: [], batches: [] }
+    supabaseMock.rpc.mockResolvedValue({ data: saved, error: null })
+    const batch = {
+      id: 'e72f03a8-57ba-4db4-b127-02ef066c5936',
+      departure_date: '2027-05-10',
+      return_date: '2027-05-20',
+      price_override: '',
+    }
+
+    await expect(savePackageWithItinerary('existing-package', {
+      name: 'Yatra',
+      slug: 'yatra',
+      destination_id: 'destination-uuid',
+      duration_days: 11,
+      status: 'published',
+      departure_type: 'fixed',
+      price: 25000,
+      batches: [batch],
+    }, [{ title: 'Day one', description: 'Travel' }], '2026-12-17T00:00:00.000Z')).resolves.toEqual(saved)
+
+    expect(supabaseMock.rpc).toHaveBeenCalledWith('save_admin_package_with_departures', expect.objectContaining({
+      p_expected_updated_at: '2026-12-17T00:00:00.000Z',
+      p_departure_type: 'fixed',
+      p_batches: [{
+        id: batch.id,
+        departure_date: batch.departure_date,
+        return_date: batch.return_date,
+        price_override: null,
+      }],
+    }))
+    await expect(savePackageWithItinerary('existing-package', {
+      name: 'Yatra',
+      slug: 'yatra',
+      destination_id: 'destination-uuid',
+      duration_days: 11,
+      status: 'published',
+      departure_type: 'fixed',
+      price: null,
+      batches: [batch],
+    }, [{ title: 'Day one', description: 'Travel' }])).rejects.toThrow(/price override/i)
+  })
+
   it('updates package status by UUID and rejects unsupported states', async () => {
     const row = { id: 'package-id', status: 'archived' }
-    const single = vi.fn().mockResolvedValue({ data: row, error: null })
-    const select = vi.fn(() => ({ single }))
-    const eq = vi.fn(() => ({ select }))
-    const update = vi.fn(() => ({ eq }))
-    supabaseMock.from.mockReturnValue({ update })
+    const updatedAt = '2026-12-19T00:00:00.000Z'
+    supabaseMock.rpc.mockResolvedValue({ data: { package: row }, error: null })
 
-    await expect(setPackageStatus(row.id, 'archived')).resolves.toEqual(row)
-    expect(eq).toHaveBeenCalledWith('id', row.id)
+    await expect(setPackageStatus(row.id, 'archived', updatedAt)).resolves.toEqual(row)
+    expect(supabaseMock.rpc).toHaveBeenCalledWith('set_admin_package_status', {
+      p_package_id: row.id,
+      p_status: 'archived',
+      p_expected_updated_at: updatedAt,
+    })
     await expect(setPackageStatus(row.id, 'deleted')).rejects.toThrow('Select a valid package status.')
+    await expect(setPackageStatus(row.id, 'archived')).rejects.toThrow('Reload the package')
   })
 
   it('slugifies names and maps database errors to actionable messages', () => {

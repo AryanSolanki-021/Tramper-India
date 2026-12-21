@@ -14,11 +14,21 @@ const REQUEST_KEYS = new Set([
   'numberOfTravellers',
   'message',
   'packageIdentity',
+  'batchSelection',
   'source',
   'turnstileToken',
 ])
 
 export type PackageIdentity = { id: string; slug: string }
+
+export type BatchSelection = {
+  id: string
+  departureDate: string
+  returnDate: string
+  effectivePrice: number | null
+  priceBasis: string
+  packageName: string
+}
 
 export type NormalizedEnquiry = {
   fullName: string
@@ -29,6 +39,7 @@ export type NormalizedEnquiry = {
   numberOfTravellers: number | null
   message: string | null
   packageIdentity: PackageIdentity | null
+  batchSelection: BatchSelection | null
   source: string
   turnstileToken: string
 }
@@ -42,6 +53,18 @@ export type VerifiedPackage = {
   id: string
   slug: string
   name: string
+  departureType?: 'flexible' | 'fixed'
+  price?: number | null
+  priceBasis?: string | null
+}
+
+export type VerifiedBatch = {
+  id: string
+  departureDate: string
+  returnDate: string
+  effectivePrice: number | null
+  priceBasis: string | null
+  packageName: string
 }
 
 export type EnquiryRecord = {
@@ -50,6 +73,13 @@ export type EnquiryRecord = {
   email: string | null
   interested_package: string | null
   package_id: string | null
+  selected_batch_id: string | null
+  departure_type_snapshot: 'flexible' | 'fixed' | null
+  departure_date_snapshot: string | null
+  return_date_snapshot: string | null
+  effective_price_snapshot: number | null
+  price_basis_snapshot: string | null
+  package_name_snapshot: string | null
   expected_travel_date: string | null
   number_of_travellers: number | null
   message: string | null
@@ -65,7 +95,21 @@ export interface EnquiryStore {
   consumeRateLimit(ipHash: string): Promise<boolean>
   findByIdempotencyHash(keyHash: string): Promise<StoredEnquiry | null>
   findPublishedPackage(identity: PackageIdentity): Promise<VerifiedPackage | null>
+  findUpcomingBatch(identity: PackageIdentity, batchId: string, today: string): Promise<VerifiedBatch | null>
   insertEnquiry(record: EnquiryRecord): Promise<{ id: string }>
+  insertEnquiryWithBatch(record: EnquiryRecord, selection: BatchSelection | null, identity: PackageIdentity | null): Promise<
+    { id: string } | { batchChanged: VerifiedBatch } | { batchUnavailable: true }
+  >
+}
+
+export class BatchConfirmationChangedError extends Error {
+  readonly batch: VerifiedBatch
+
+  constructor(batch: VerifiedBatch) {
+    super('The selected departure details changed before the enquiry was stored.')
+    this.name = 'BatchConfirmationChangedError'
+    this.batch = batch
+  }
 }
 
 export class DuplicateIdempotencyKeyError extends Error {
@@ -268,6 +312,41 @@ export function validateEnquiryPayload(
     }
   }
 
+  let batchSelection: BatchSelection | null = null
+  if (body.batchSelection !== undefined && body.batchSelection !== null) {
+    if (typeof body.batchSelection !== 'object' || Array.isArray(body.batchSelection)) {
+      errors.batchSelection = 'Departure selection is invalid.'
+    } else {
+      const batch = body.batchSelection as Record<string, unknown>
+      const validPrice = batch.effectivePrice === null
+        || (typeof batch.effectivePrice === 'number' && Number.isFinite(batch.effectivePrice) && batch.effectivePrice >= 0)
+      if (Object.keys(batch).some((key) => !['id', 'departureDate', 'returnDate', 'effectivePrice', 'priceBasis', 'packageName'].includes(key))
+        || typeof batch.id !== 'string'
+        || !UUID_PATTERN.test(batch.id)
+        || typeof batch.departureDate !== 'string'
+        || !validDate(batch.departureDate, '0000-01-01')
+        || typeof batch.returnDate !== 'string'
+        || !validDate(batch.returnDate, batch.departureDate)
+        || !validPrice
+        || typeof batch.priceBasis !== 'string'
+        || batch.priceBasis.length > 80
+        || typeof batch.packageName !== 'string'
+        || batch.packageName.length > 160) {
+        errors.batchSelection = 'Departure selection is invalid.'
+      } else {
+        batchSelection = {
+          id: batch.id,
+          departureDate: batch.departureDate,
+          returnDate: batch.returnDate,
+          effectivePrice: batch.effectivePrice,
+          priceBasis: batch.priceBasis,
+          packageName: batch.packageName,
+        }
+      }
+    }
+    if (!packageIdentity) errors.batchSelection = 'A verified package is required for a departure selection.'
+  }
+
   if (typeof body.source !== 'string' || !ENQUIRY_SOURCES.has(body.source)) {
     errors.source = 'Enquiry source is invalid.'
   } else if (body.source === 'package_detail' && !packageIdentity) {
@@ -290,6 +369,7 @@ export function validateEnquiryPayload(
       numberOfTravellers,
       message,
       packageIdentity,
+      batchSelection,
       source: body.source as string,
       turnstileToken,
     },
@@ -427,6 +507,7 @@ export function createCustomerEnquiryHandler(dependencies: EnquiryHandlerDepende
           numberOfTravellers: enquiry.numberOfTravellers,
           message: enquiry.message,
           packageIdentity: enquiry.packageIdentity,
+          batchId: enquiry.batchSelection?.id || null,
         })}`,
       )
 
@@ -467,10 +548,35 @@ export function createCustomerEnquiryHandler(dependencies: EnquiryHandlerDepende
 
     try {
       let verifiedPackage: VerifiedPackage | null = null
+      let verifiedBatch: VerifiedBatch | null = null
       if (enquiry.packageIdentity) {
         verifiedPackage = await activeStore.findPublishedPackage(enquiry.packageIdentity)
         if (!verifiedPackage) {
           return jsonResponse({ error: 'The selected package is unavailable. Please choose another package.' }, 400, origin, config.allowedOrigins)
+        }
+        const departureType = verifiedPackage.departureType || 'flexible'
+        if (enquiry.batchSelection && departureType !== 'fixed') {
+          return jsonResponse({ error: 'The selected package does not offer fixed departures.' }, 400, origin, config.allowedOrigins)
+        }
+        if (enquiry.batchSelection) {
+          verifiedBatch = await activeStore.findUpcomingBatch(
+            enquiry.packageIdentity,
+            enquiry.batchSelection.id,
+            today,
+          )
+          if (!verifiedBatch) {
+            return jsonResponse({ error: 'The selected departure is no longer available. Choose a current departure.' }, 409, origin, config.allowedOrigins)
+          }
+          if (verifiedBatch.departureDate !== enquiry.batchSelection.departureDate
+            || verifiedBatch.returnDate !== enquiry.batchSelection.returnDate
+            || verifiedBatch.effectivePrice !== enquiry.batchSelection.effectivePrice
+            || (verifiedBatch.priceBasis || '') !== enquiry.batchSelection.priceBasis
+            || verifiedBatch.packageName !== enquiry.batchSelection.packageName) {
+            return jsonResponse({
+              error: 'The selected departure changed. Review the current dates and price, then confirm again.',
+              batch: verifiedBatch,
+            }, 409, origin, config.allowedOrigins)
+          }
         }
       }
 
@@ -480,7 +586,14 @@ export function createCustomerEnquiryHandler(dependencies: EnquiryHandlerDepende
         email: enquiry.email,
         interested_package: verifiedPackage?.name || enquiry.interestedPackage,
         package_id: verifiedPackage?.id || null,
-        expected_travel_date: enquiry.expectedTravelDate,
+        selected_batch_id: verifiedBatch?.id || null,
+        departure_type_snapshot: verifiedPackage ? verifiedPackage.departureType || 'flexible' : null,
+        departure_date_snapshot: verifiedBatch?.departureDate || null,
+        return_date_snapshot: verifiedBatch?.returnDate || null,
+        effective_price_snapshot: verifiedBatch?.effectivePrice ?? null,
+        price_basis_snapshot: verifiedBatch?.priceBasis || verifiedPackage?.priceBasis || null,
+        package_name_snapshot: verifiedPackage?.name || enquiry.interestedPackage,
+        expected_travel_date: verifiedBatch?.departureDate || enquiry.expectedTravelDate,
         number_of_travellers: enquiry.numberOfTravellers,
         message: enquiry.message,
         enquiry_source: enquiry.source,
@@ -490,7 +603,17 @@ export function createCustomerEnquiryHandler(dependencies: EnquiryHandlerDepende
         idempotency_key_hash: idempotencyKeyHash,
         request_fingerprint: requestFingerprint,
       }
-      const saved = await activeStore.insertEnquiry(record)
+      const result = await activeStore.insertEnquiryWithBatch(record, enquiry.batchSelection, enquiry.packageIdentity)
+      if ('batchChanged' in result) {
+        return jsonResponse({
+          error: 'The selected departure changed. Review the current dates and price, then confirm again.',
+          batch: result.batchChanged,
+        }, 409, origin, config.allowedOrigins)
+      }
+      if ('batchUnavailable' in result) {
+        return jsonResponse({ error: 'The selected departure is no longer available. Choose a current departure.' }, 409, origin, config.allowedOrigins)
+      }
+      const saved = result
       try {
         dependencies.onEnquiryStored?.(saved.id)
       } catch {
@@ -498,6 +621,12 @@ export function createCustomerEnquiryHandler(dependencies: EnquiryHandlerDepende
       }
       return acceptedResponse(saved.id, origin, config.allowedOrigins)
     } catch (error) {
+      if (error instanceof BatchConfirmationChangedError) {
+        return jsonResponse({
+          error: error.message,
+          batch: error.batch,
+        }, 409, origin, config.allowedOrigins)
+      }
       if (error instanceof DuplicateIdempotencyKeyError) {
         try {
           const existing = await activeStore.findByIdempotencyHash(idempotencyKeyHash)

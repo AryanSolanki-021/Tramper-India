@@ -24,6 +24,13 @@ export type ZohoEnquiry = {
   enquiry_source: string
   created_at: string
   crm_attempt_count: number
+  selected_batch_id?: string | null
+  departure_type_snapshot?: 'flexible' | 'fixed' | null
+  departure_date_snapshot?: string | null
+  return_date_snapshot?: string | null
+  effective_price_snapshot?: number | string | null
+  price_basis_snapshot?: string | null
+  package_name_snapshot?: string | null
 }
 
 export type ZohoLayoutField = {
@@ -253,10 +260,23 @@ function combineFieldMetadata(metadata: ZohoLeadField | undefined, layoutField: 
 }
 
 function createDescription(enquiry: ZohoEnquiry) {
+  const packageName = enquiry.package_name_snapshot || enquiry.interested_package
+  const price = enquiry.effective_price_snapshot === null || enquiry.effective_price_snapshot === undefined
+    ? null
+    : Number(enquiry.effective_price_snapshot)
+  const packageDescription = enquiry.departure_type_snapshot === 'fixed'
+    ? (packageName ? `Package: ${packageName}` : null)
+    : (enquiry.interested_package ? `Interested package/destination: ${enquiry.interested_package}` : null)
   const lines = [
     `Enquiry reference: ${enquiry.id}`,
     `Full name: ${enquiry.full_name}`,
-    enquiry.interested_package ? `Interested package/destination: ${enquiry.interested_package}` : null,
+    packageDescription,
+    enquiry.departure_type_snapshot === 'fixed' ? 'Departure Type: Fixed Departure' : null,
+    enquiry.departure_date_snapshot ? `Departure Date: ${enquiry.departure_date_snapshot}` : null,
+    enquiry.return_date_snapshot ? `Return Date: ${enquiry.return_date_snapshot}` : null,
+    enquiry.departure_type_snapshot === 'fixed' && price !== null && Number.isFinite(price)
+      ? `Package Price: ₹${price.toLocaleString('en-IN', { maximumFractionDigits: 2 })}${enquiry.price_basis_snapshot ? ` ${enquiry.price_basis_snapshot}` : ''}`
+      : null,
     enquiry.expected_travel_date ? `Expected travel date: ${enquiry.expected_travel_date}` : null,
     enquiry.number_of_travellers !== null ? `Number of travellers: ${enquiry.number_of_travellers}` : null,
     `Enquiry source: ${enquiry.enquiry_source}`,

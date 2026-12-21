@@ -6,6 +6,7 @@ import {
   parseAllowedOrigins,
   type EnquiryRecord,
   type EnquiryStore,
+  type BatchSelection,
   type PackageIdentity,
   type StoredEnquiry,
   type VerifiedPackage,
@@ -69,7 +70,7 @@ class SupabaseEnquiryStore implements EnquiryStore {
   async findPublishedPackage(identity: PackageIdentity): Promise<VerifiedPackage | null> {
     const { data, error } = await this.client
       .from('packages')
-      .select('id, slug, name, destination:destinations!inner(is_published)')
+      .select('id, slug, name, departure_type, price, price_basis, destination:destinations!inner(is_published)')
       .eq('id', identity.id)
       .eq('slug', identity.slug)
       .eq('status', 'published')
@@ -77,7 +78,43 @@ class SupabaseEnquiryStore implements EnquiryStore {
       .maybeSingle()
       .abortSignal(AbortSignal.timeout(DATABASE_TIMEOUT_MS))
     if (error) throw new Error('Package verification is unavailable.')
-    return data ? { id: data.id, slug: data.slug, name: data.name } : null
+    return data ? {
+      id: data.id,
+      slug: data.slug,
+      name: data.name,
+      departureType: data.departure_type,
+      price: data.price === null ? null : Number(data.price),
+      priceBasis: data.price_basis,
+    } : null
+  }
+
+  async findUpcomingBatch(identity: PackageIdentity, batchId: string, today: string) {
+    const { data, error } = await this.client
+      .from('package_batches')
+      .select('id, departure_date, return_date, price_override, package:packages!inner(name, price, price_basis, departure_type, status, destination:destinations!inner(is_published))')
+      .eq('id', batchId)
+      .eq('package_id', identity.id)
+      .eq('package.slug', identity.slug)
+      .eq('package.status', 'published')
+      .eq('package.departure_type', 'fixed')
+      .eq('package.destination.is_published', true)
+      .gte('departure_date', today)
+      .maybeSingle()
+      .abortSignal(AbortSignal.timeout(DATABASE_TIMEOUT_MS))
+    if (error) throw new Error('Departure verification is unavailable.')
+    if (!data) return null
+    const packageRow = Array.isArray(data.package) ? data.package[0] : data.package
+    if (!packageRow) return null
+    const override = data.price_override === null ? null : Number(data.price_override)
+    const basePrice = packageRow.price === null ? null : Number(packageRow.price)
+    return {
+      id: data.id,
+      departureDate: data.departure_date,
+      returnDate: data.return_date,
+      effectivePrice: override ?? basePrice,
+      priceBasis: packageRow.price_basis,
+      packageName: packageRow.name,
+    }
   }
 
   async insertEnquiry(record: EnquiryRecord) {
@@ -90,6 +127,26 @@ class SupabaseEnquiryStore implements EnquiryStore {
     if (error?.code === '23505') throw new DuplicateIdempotencyKeyError()
     if (error || !data?.id) throw new Error('Enquiry storage is unavailable.')
     return { id: data.id }
+  }
+
+  async insertEnquiryWithBatch(record: EnquiryRecord, selection: BatchSelection | null, identity: PackageIdentity | null) {
+    if (!record.package_id) return this.insertEnquiry(record)
+    const { data, error } = await this.client.rpc('insert_customer_enquiry_with_departure', {
+      p_record: record,
+      p_package_slug: identity?.slug || null,
+      p_batch_id: selection?.id || null,
+      p_expected_departure_date: selection?.departureDate || null,
+      p_expected_return_date: selection?.returnDate || null,
+      p_expected_effective_price: selection?.effectivePrice ?? null,
+      p_expected_price_basis: selection?.priceBasis || null,
+      p_expected_package_name: selection?.packageName || null,
+    }).abortSignal(AbortSignal.timeout(DATABASE_TIMEOUT_MS))
+    if (error?.code === '23505') throw new DuplicateIdempotencyKeyError()
+    if (error || !data || typeof data !== 'object') throw new Error('Enquiry storage is unavailable.')
+    if (data.state === 'stored' && typeof data.id === 'string') return { id: data.id }
+    if (data.state === 'batch_changed' && data.batch) return { batchChanged: data.batch }
+    if (data.state === 'batch_unavailable') return { batchUnavailable: true }
+    throw new Error('Enquiry storage returned an invalid result.')
   }
 }
 

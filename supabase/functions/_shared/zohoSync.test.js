@@ -162,6 +162,27 @@ describe('Zoho enquiry mapping', () => {
     expect(lead.Description).toContain(ID)
   })
 
+  it('maps immutable fixed-departure enquiry snapshots into the CRM description', () => {
+    const enquiry = makeEnquiry({
+      interested_package: 'Yatra',
+      package_name_snapshot: 'Char Dham Yatra',
+      departure_type_snapshot: 'fixed',
+      selected_batch_id: 'a7aa1b22-dc23-4d34-a5b6-123456789abc',
+      departure_date_snapshot: '2027-05-10',
+      return_date_snapshot: '2027-05-21',
+      effective_price_snapshot: '24999',
+      price_basis_snapshot: 'Per person',
+    })
+    const lead = mapEnquiryToZohoLead(enquiry, makeLayout(), makeFields(), makeConfig())
+
+    expect(lead.Description).toContain('Enquiry reference: f7aa1b22-dc23-4d34-a5b6-123456789abc')
+    expect(lead.Description).toContain('Package: Char Dham Yatra')
+    expect(lead.Description).toContain('Departure Type: Fixed Departure')
+    expect(lead.Description).toContain('Departure Date: 2027-05-10')
+    expect(lead.Description).toContain('Return Date: 2027-05-21')
+    expect(lead.Description).toContain('Package Price: ₹24,999 Per person')
+  })
+
   it('keeps the enquiry UUID and structured details when a long message is truncated', () => {
     const longMessage = 'Customer message '.repeat(500)
     const lead = mapEnquiryToZohoLead(

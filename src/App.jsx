@@ -52,6 +52,11 @@ import horizontalLogo from './assets/tramper-logo-horizontal.png'
 import AdminApp from './admin/AdminApp'
 import { parseTextEntries } from './services/packageDetails'
 import {
+  formatDepartureDate,
+  formatDeparturePrice,
+  getEffectiveDeparturePrice,
+} from './services/packageDepartures'
+import {
   getDestinationBySlug,
   getFeaturedPackages,
   getPackageBySlug,
@@ -376,10 +381,11 @@ function PackageCard({ item }) {
   const image = packageImageSource(item)
   return (
     <article className="package-card">
-      <div className={image ? 'card-image' : 'card-image card-image-empty'}>{image ? <img src={image} alt={`${item.name} in ${item.destination}`} loading="lazy" /> : <Compass size={30} aria-hidden="true" />}{item.category && <span>{item.category}</span>}</div>
+      <div className={image ? 'card-image' : 'card-image card-image-empty'}>{image ? <img src={image} alt={`${item.name} in ${item.destination}`} loading="lazy" /> : <Compass size={30} aria-hidden="true" />}{item.category && <span>{item.category}</span>}{item.departureType === 'fixed' && <span className="fixed-departure-badge">Fixed Departure</span>}</div>
       <div className="card-body">
         <div className="card-meta"><span>{item.destination}</span><span>{item.durationDays ?? '—'} days / {item.durationNights ?? '—'} nights</span></div>
         <h3>{item.name}</h3>
+        {item.departureType === 'fixed' && item.nearestDepartureDate && <p className="card-next-departure"><CalendarDays size={13} aria-hidden="true" />Next: {formatDepartureDate(item.nearestDepartureDate)}</p>}
         <div className="card-footer"><strong>From {item.startingPrice}</strong><Link to={`/packages/${item.slug}`} aria-label={`View ${item.name} details`}>View details <ArrowRight size={15} /></Link></div>
       </div>
     </article>
@@ -773,7 +779,7 @@ function Enquiry() {
     })
   }, { scope: sectionRef })
 
-  return <section className="enquiry-section" ref={sectionRef}><div className="enquiry-image" /><div className="container enquiry-content"><span className="eyebrow light">YOUR NEXT CHAPTER</span><h2>Your Next Adventure<br /><em>Starts Here.</em></h2><p>Tell us where you want to go. This demonstration is not connected to an enquiry service yet.</p><div className="hero-actions"><Link className="button" to="/contact" state={{ enquiry: { source: 'home_enquiry' } }}>Enquire now <ArrowRight size={17} /></Link>{whatsappUrl && <a className="button button-outline-light" href={whatsappUrl} target="_blank" rel="noopener noreferrer"><MessageCircle size={16} />WhatsApp us</a>}</div></div></section>
+  return <section className="enquiry-section" ref={sectionRef}><div className="enquiry-image" /><div className="container enquiry-content"><span className="eyebrow light">YOUR NEXT CHAPTER</span><h2>Your Next Adventure<br /><em>Starts Here.</em></h2><p>Tell us where you want to go. Share a few details and our team can help you explore the right journey.</p><div className="hero-actions"><Link className="button" to="/contact" state={{ enquiry: { source: 'home_enquiry' } }}>Enquire now <ArrowRight size={17} /></Link>{whatsappUrl && <a className="button button-outline-light" href={whatsappUrl} target="_blank" rel="noopener noreferrer"><MessageCircle size={16} />WhatsApp us</a>}</div></div></section>
 }
 
 function getSocialLinks(settings) {
@@ -946,14 +952,29 @@ function ContactPage() {
           })
           return
         }
+        const requestedBatch = packageRecord.upcomingDepartures.find((batch) => batch.id === routeEnquiry?.batchId)
+        const requestedSnapshot = routeEnquiry?.batchSnapshot
+        const requestedBatchChanged = Boolean(routeEnquiry?.batchId && requestedSnapshot && (
+          !requestedBatch
+          || requestedBatch.departure_date !== requestedSnapshot.departureDate
+          || requestedBatch.return_date !== requestedSnapshot.returnDate
+          || getEffectiveDeparturePrice(requestedBatch, packageRecord.price) !== requestedSnapshot.effectivePrice
+        ))
         setPackageResolution({
           key: packageContextKey,
           packageSelection: {
             id: packageRecord.id,
             slug: packageRecord.slug,
             name: packageRecord.name,
+            departureType: packageRecord.departureType,
+            batches: packageRecord.upcomingDepartures,
+            price: packageRecord.price,
+            priceBasis: packageRecord.priceBasis,
+            requestedBatchId: requestedBatchChanged ? '__needs_reselection__' : routeEnquiry?.batchId || '',
           },
-          status: '',
+          status: requestedBatchChanged
+            ? 'Departure details changed. Review the current dates and price, then select the batch again.'
+            : '',
         })
       })
       .catch(() => {
@@ -965,7 +986,16 @@ function ContactPage() {
         })
       })
     return () => { active = false }
-  }, [packageContextKey, packageId, packageSlug])
+  }, [
+    packageContextKey,
+    packageId,
+    packageSlug,
+    routeEnquiry?.batchId,
+    routeEnquiry?.batchSnapshot,
+    routeEnquiry?.batchSnapshot?.departureDate,
+    routeEnquiry?.batchSnapshot?.returnDate,
+    routeEnquiry?.batchSnapshot?.effectivePrice,
+  ])
 
   return (
     <>
@@ -1131,7 +1161,9 @@ function PackageDetailsPage() {
     packageSlug: item.slug,
   }
   const durationLabel = `${item.durationDays ?? '—'} days / ${item.durationNights ?? '—'} nights`
-  const startingPrice = item.price === null ? 'Price on request' : item.startingPrice
+  const startingPrice = item.departureType === 'fixed'
+    ? item.startingPrice
+    : item.price === null ? 'Price on request' : item.startingPrice
 
   return (
     <>
@@ -1177,6 +1209,41 @@ function PackageDetailsPage() {
             </aside>
           </div>
         </section>
+        {item.departureType === 'fixed' && <section className="section upcoming-departures-section">
+          <div className="container">
+            <SectionHeading eyebrow="SCHEDULED JOURNEYS" title={<>Upcoming <em>Departures</em></>} />
+            {item.upcomingDepartures.length
+              ? <div className="upcoming-departure-grid">{item.upcomingDepartures.map((batch) => {
+                const price = getEffectiveDeparturePrice(batch, item.price)
+                const batchEnquiry = {
+                  ...enquiryState,
+                  batchId: batch.id,
+                  batchSnapshot: {
+                    departureDate: batch.departure_date,
+                    returnDate: batch.return_date,
+                    effectivePrice: price,
+                  },
+                }
+                return <article className="upcoming-departure-card" key={batch.id}>
+                  <CalendarDays size={19} aria-hidden="true" />
+                  <div className="upcoming-departure-dates">
+                    <strong>{formatDepartureDate(batch.departure_date)} – {formatDepartureDate(batch.return_date)}</strong>
+                    <span>{item.durationDays ?? '—'} days / {item.durationNights ?? '—'} nights</span>
+                  </div>
+                  <div className="upcoming-departure-price">
+                    <strong>{formatDeparturePrice(price)}</strong>
+                    <span>{item.priceBasis || 'Per person'}</span>
+                  </div>
+                  <Link className="button" to="/contact" state={{ enquiry: batchEnquiry }}>Enquire Now <ArrowRight size={15} /></Link>
+                </article>
+              })}
+              </div>
+              : <div className="no-upcoming-departures">
+                <p>New departure dates will be announced soon. Contact us for upcoming schedules.</p>
+                <Link className="button" to="/contact" state={{ enquiry: enquiryState }}>General enquiry <ArrowRight size={15} /></Link>
+              </div>}
+          </div>
+        </section>}
         {item.itinerary.length > 0 && (
           <section className="section package-itinerary-section">
             <div className="container">
@@ -1401,6 +1468,84 @@ function GalleryPage() {
   )
 }
 
+function PrivacyNoticePage() {
+  const { settings } = usePublicCompanySettings()
+  const phoneHref = buildTelephoneHref(settings.contactPhone)
+  const whatsappUrl = buildWhatsAppUrl(settings.whatsappNumber)
+  const hasContactDetails = Boolean(
+    settings.contactEmail || phoneHref || whatsappUrl || settings.officeAddress,
+  )
+
+  return (
+    <>
+      <Header />
+      <main>
+        <section className="section privacy-notice-section">
+          <div className="container">
+            <article className="privacy-notice-content">
+              <span className="eyebrow">LOCAL REVIEW DRAFT · ENQUIRIES ONLY</span>
+              <h1>Enquiry privacy notice</h1>
+              <p className="privacy-notice-review">
+                This draft covers information submitted through the travel-enquiry form only. It is not a
+                complete site-wide privacy policy and has not been approved for publication.
+              </p>
+
+              <section aria-labelledby="privacy-collection-heading">
+                <h2 id="privacy-collection-heading">What we collect</h2>
+                <p>
+                  When you send an enquiry, we collect your name and mobile or WhatsApp number. We also
+                  collect the details you choose to provide, such as your email, destination, travel dates,
+                  group size and message. For a scheduled trip, we keep the package name, batch dates and
+                  quoted price at the time you enquire. Please leave passport numbers, payment details and
+                  sensitive personal information out of the message.
+                </p>
+              </section>
+
+              <section aria-labelledby="privacy-use-heading">
+                <h2 id="privacy-use-heading">How we use your information</h2>
+                <p>
+                  Our team uses these details to answer your questions, discuss your trip and follow up on
+                  your enquiry. Sending the form does not reserve a place or take a payment.
+                </p>
+              </section>
+
+              <section aria-labelledby="privacy-services-heading">
+                <h2 id="privacy-services-heading">Services we use</h2>
+                <p>
+                  We store enquiries in Supabase and send enquiry details to Zoho CRM so our team can manage
+                  follow-ups. We use Cloudflare Turnstile to help prevent automated submissions. Cloudflare
+                  processes technical information about your browser and connection for this check.
+                </p>
+              </section>
+
+              <section aria-labelledby="privacy-choices-heading">
+                <h2 id="privacy-choices-heading">Your choices</h2>
+                <p>
+                  You can contact TRAMPER India through the contact details on this site to ask about your
+                  enquiry, request a correction or deletion, or ask us to stop contacting you about the trip.
+                </p>
+              </section>
+
+              <section aria-labelledby="privacy-contact-heading">
+                <h2 id="privacy-contact-heading">Contact TRAMPER India</h2>
+                {hasContactDetails
+                  ? <address className="privacy-contact-details">
+                    {settings.contactEmail && <a href={`mailto:${settings.contactEmail}`}>{settings.contactEmail}</a>}
+                    {phoneHref && <a href={phoneHref}>{settings.contactPhone}</a>}
+                    {whatsappUrl && <a href={whatsappUrl} target="_blank" rel="noopener noreferrer">WhatsApp</a>}
+                    {settings.officeAddress && <span>{settings.officeAddress}</span>}
+                  </address>
+                  : <p>No contact details are currently configured in the site settings.</p>}
+              </section>
+            </article>
+          </div>
+        </section>
+      </main>
+      <Footer />
+    </>
+  )
+}
+
 function App() {
   return <BrowserRouter><PublicCompanySettingsProvider><Routes>
     <Route path="/admin/*" element={<AdminApp />} />
@@ -1412,7 +1557,7 @@ function App() {
     <Route path="/about" element={<Navigate to="/#about" replace />} />
     <Route path="/gallery" element={<GalleryPage />} />
     <Route path="/contact" element={<ContactPage />} />
-    <Route path="/privacy" element={<StarterPage eyebrow="TRAMPER INDIA" title="Privacy policy" copy="Policy content will be supplied before launch." />} />
+    <Route path="/privacy" element={<PrivacyNoticePage />} />
     <Route path="/terms" element={<StarterPage eyebrow="TRAMPER INDIA" title="Terms and conditions" copy="Terms content will be supplied before launch." />} />
     <Route path="*" element={<StarterPage eyebrow="404" title="That trail ends here" copy="The page you are looking for could not be found." />} />
   </Routes></PublicCompanySettingsProvider></BrowserRouter>

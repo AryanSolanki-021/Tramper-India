@@ -13,6 +13,7 @@ const TOKEN_SAFETY_MARGIN_MS = 120_000
 const TOKEN_REFRESH_WAIT_MS = 12_000
 const TOKEN_REFRESH_POLL_MS = 200
 const ZOHO_ID_PATTERN = /^[0-9]{1,32}$/
+const ZOHO_EXPIRED_TOKEN_CODES = new Set(['INVALID_TOKEN', 'INVALID_OAUTHTOKEN'])
 const ZOHO_VALIDATION_CODES = new Set([
   'DUPLICATE_DATA',
   'INVALID_DATA',
@@ -22,10 +23,11 @@ const ZOHO_VALIDATION_CODES = new Set([
 const ZOHO_AUTH_CODES = new Set([
   'AUTHENTICATION_FAILURE',
   'AUTHORIZATION_FAILED',
-  'INVALID_TOKEN',
   'NO_PERMISSION',
   'OAUTH_SCOPE_MISMATCH',
 ])
+
+class InvalidZohoAccessTokenError extends Error {}
 
 export type ZohoClientConfig = {
   clientId: string
@@ -66,6 +68,18 @@ function errorCode(payload: Record<string, unknown>) {
     return (first as Record<string, string>).code.toUpperCase()
   }
   return typeof payload.code === 'string' ? payload.code.toUpperCase() : ''
+}
+
+function isExplicitExpiredTokenResponse(response: Response, payload: Record<string, unknown>) {
+  if (!ZOHO_EXPIRED_TOKEN_CODES.has(errorCode(payload))) return false
+  const records = Array.isArray(payload.data) ? payload.data : []
+  if (records.some((record) => isRecord(record) && record.status === 'success')) return false
+  const first = records.length === 1 ? records[0] : null
+  return !response.ok
+    || payload.status === 'error'
+    || (isRecord(first) && first.status === 'error')
+    || !Array.isArray(payload.data)
+    || payload.data.length === 0
 }
 
 function responseUnconfirmed() {
@@ -134,6 +148,8 @@ export function createZohoClient(
 
   const now = config.now ?? Date.now
   const tokenEncryptionKey = config.tokenEncryptionKey ?? ''
+  const encryptedTokenByAccessToken = new Map<string, string>()
+  const invalidationByAccessToken = new Map<string, Promise<void>>()
 
   async function encryptionKey() {
     const digest = await crypto.subtle.digest(
@@ -175,13 +191,17 @@ export function createZohoClient(
       throw new ZohoSyncError('zoho_network_error', false)
     }
 
-    if (!response.ok) throw errorForPreflightStatus(response.status)
     let payload: Record<string, unknown>
     try {
       payload = await response.json() as Record<string, unknown>
     } catch {
+      if (!response.ok) throw errorForPreflightStatus(response.status)
       throw new ZohoSyncError('zoho_layout_configuration', true)
     }
+    if (isExplicitExpiredTokenResponse(response, payload)) {
+      throw new InvalidZohoAccessTokenError()
+    }
+    if (!response.ok) throw errorForPreflightStatus(response.status)
     return payload
   }
 
@@ -249,7 +269,9 @@ export function createZohoClient(
         const expiry = Date.parse(claim.expiresAt)
         if (Number.isFinite(expiry) && expiry > now() + TOKEN_SAFETY_MARGIN_MS) {
           try {
-            return await decryptAccessToken(claim.encryptedToken)
+            const accessToken = await decryptAccessToken(claim.encryptedToken)
+            encryptedTokenByAccessToken.set(accessToken, claim.encryptedToken)
+            return accessToken
           } catch {
             await cache.invalidateZohoAccessToken(claim.encryptedToken)
             continue
@@ -278,6 +300,7 @@ export function createZohoClient(
           expiresAt: refreshed.expiresAt,
         })
         if (!saved) throw new ZohoSyncError('zoho_network_error', false)
+        encryptedTokenByAccessToken.set(refreshed.accessToken, encryptedToken)
         return refreshed.accessToken
       } finally {
         if (!saved) {
@@ -292,105 +315,161 @@ export function createZohoClient(
     throw new ZohoSyncError('zoho_network_error', false)
   }
 
+  async function invalidateRejectedAccessToken(accessToken: string) {
+    const pending = invalidationByAccessToken.get(accessToken)
+    if (pending) {
+      await pending
+      return
+    }
+
+    const encryptedToken = encryptedTokenByAccessToken.get(accessToken)
+    if (!encryptedToken || !config.tokenCacheStore) return
+
+    const invalidation = config.tokenCacheStore.invalidateZohoAccessToken(encryptedToken)
+    invalidationByAccessToken.set(accessToken, invalidation)
+    try {
+      await invalidation
+    } finally {
+      invalidationByAccessToken.delete(accessToken)
+      encryptedTokenByAccessToken.delete(accessToken)
+    }
+  }
+
+  async function withAccessTokenRetry<T>(
+    accessToken: string,
+    operation: (token: string) => Promise<T>,
+  ): Promise<T> {
+    try {
+      return await operation(accessToken)
+    } catch (error) {
+      if (!(error instanceof InvalidZohoAccessTokenError)) throw error
+    }
+
+    await invalidateRejectedAccessToken(accessToken)
+    const refreshedToken = await refreshAccessToken()
+    if (refreshedToken === accessToken) {
+      throw new ZohoSyncError('zoho_auth_failed', true)
+    }
+
+    try {
+      return await operation(refreshedToken)
+    } catch (error) {
+      if (!(error instanceof InvalidZohoAccessTokenError)) throw error
+      await invalidateRejectedAccessToken(refreshedToken)
+      throw new ZohoSyncError('zoho_auth_failed', true)
+    }
+  }
+
   return {
     refreshAccessToken,
 
     async getLeadLayouts(token: string): Promise<ZohoLeadLayout[]> {
-      const payload = await getMetadata(
-        `${config.apiDomain}/crm/v8/settings/layouts?module=Leads`,
-        token,
-      )
-      return parseLayouts(payload.layouts)
+      return withAccessTokenRetry(token, async (accessToken) => {
+        const payload = await getMetadata(
+          `${config.apiDomain}/crm/v8/settings/layouts?module=Leads`,
+          accessToken,
+        )
+        return parseLayouts(payload.layouts)
+      })
     },
 
     async getLeadLayout(token: string, layoutId: string): Promise<ZohoLeadLayout> {
       if (!ZOHO_ID_PATTERN.test(layoutId)) throw new ZohoSyncError('zoho_layout_configuration', true)
-      const payload = await getMetadata(
-        `${config.apiDomain}/crm/v8/settings/layouts/${encodeURIComponent(layoutId)}?module=Leads`,
-        token,
-      )
-      const layout = parseLayouts(payload.layouts).find((candidate) => candidate.id === layoutId)
-      if (!layout) throw new ZohoSyncError('zoho_layout_configuration', true)
-      return layout
+      return withAccessTokenRetry(token, async (accessToken) => {
+        const payload = await getMetadata(
+          `${config.apiDomain}/crm/v8/settings/layouts/${encodeURIComponent(layoutId)}?module=Leads`,
+          accessToken,
+        )
+        const layout = parseLayouts(payload.layouts).find((candidate) => candidate.id === layoutId)
+        if (!layout) throw new ZohoSyncError('zoho_layout_configuration', true)
+        return layout
+      })
     },
 
     async getLeadFields(token: string): Promise<ZohoLeadField[]> {
-      const payload = await getMetadata(
-        `${config.apiDomain}/crm/v8/settings/fields?module=Leads`,
-        token,
-      )
-      if (!Array.isArray(payload.fields)) {
-        throw new ZohoSyncError('zoho_layout_configuration', true)
-      }
-      const fields = payload.fields.map(parseField)
-      if (fields.some((field) => field === null)) {
-        throw new ZohoSyncError('zoho_layout_configuration', true)
-      }
-      return fields as ZohoLeadField[]
+      return withAccessTokenRetry(token, async (accessToken) => {
+        const payload = await getMetadata(
+          `${config.apiDomain}/crm/v8/settings/fields?module=Leads`,
+          accessToken,
+        )
+        if (!Array.isArray(payload.fields)) {
+          throw new ZohoSyncError('zoho_layout_configuration', true)
+        }
+        const fields = payload.fields.map(parseField)
+        if (fields.some((field) => field === null)) {
+          throw new ZohoSyncError('zoho_layout_configuration', true)
+        }
+        return fields as ZohoLeadField[]
+      })
     },
 
     async createLead(token: string, lead: Record<string, unknown>) {
-      let response: Response
-      try {
-        response = await fetcher(`${config.apiDomain}/crm/v8/Leads`, {
-          method: 'POST',
-          headers: {
-            Authorization: `Zoho-oauthtoken ${token}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({ data: [lead], trigger: [] }),
-          signal: AbortSignal.timeout(ZOHO_TIMEOUT_MS),
-        })
-      } catch {
-        throw responseUnconfirmed()
-      }
-
-      if (response.status === 408 || response.status >= 500) throw responseUnconfirmed()
-
-      let payload: Record<string, unknown>
-      try {
-        payload = await response.json() as Record<string, unknown>
-      } catch {
-        throw responseUnconfirmed()
-      }
-
-      const first = Array.isArray(payload.data)
-        && payload.data.length === 1
-        && isRecord(payload.data[0])
-        ? payload.data[0]
-        : undefined
-      const code = errorCode(payload)
-      const noRecordOutcome = !Array.isArray(payload.data) || payload.data.length === 0
-      const explicitError = noRecordOutcome || first?.status === 'error'
-      if (code === 'TOO_MANY_REQUESTS') {
-        const recordRejected = first?.status === 'error' && first.code === 'TOO_MANY_REQUESTS'
-        const topLevelRejected = noRecordOutcome
-          && payload.code === 'TOO_MANY_REQUESTS'
-          && response.status === 429
-        if (recordRejected || topLevelRejected) {
-          throw new ZohoSyncError('zoho_rate_limited', false)
+      return withAccessTokenRetry(token, async (accessToken) => {
+        let response: Response
+        try {
+          response = await fetcher(`${config.apiDomain}/crm/v8/Leads`, {
+            method: 'POST',
+            headers: {
+              Authorization: `Zoho-oauthtoken ${accessToken}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({ data: [lead], trigger: [] }),
+            signal: AbortSignal.timeout(ZOHO_TIMEOUT_MS),
+          })
+        } catch {
+          throw responseUnconfirmed()
         }
-        throw responseUnconfirmed()
-      }
-      if (explicitError && ZOHO_AUTH_CODES.has(code)) {
-        throw new ZohoSyncError('zoho_auth_failed', true)
-      }
-      if (explicitError && ZOHO_VALIDATION_CODES.has(code)) {
-        throw new ZohoSyncError('zoho_invalid_lead_data', true)
-      }
-      if (response.status === 429) throw responseUnconfirmed()
-      if (!response.ok && response.status !== 207) throw responseUnconfirmed()
 
-      if (first?.status !== 'success' || first.code !== 'SUCCESS') throw responseUnconfirmed()
+        if (response.status === 408 || response.status >= 500) throw responseUnconfirmed()
 
-      const details = first.details && typeof first.details === 'object'
-        ? first.details as Record<string, unknown>
-        : null
-      const id = details?.id ?? first.id
-      if ((typeof id !== 'string' && typeof id !== 'number') || !ZOHO_ID_PATTERN.test(String(id))) {
-        throw responseUnconfirmed()
-      }
-      return String(id)
+        let payload: Record<string, unknown>
+        try {
+          payload = await response.json() as Record<string, unknown>
+        } catch {
+          throw responseUnconfirmed()
+        }
+
+        const first = Array.isArray(payload.data)
+          && payload.data.length === 1
+          && isRecord(payload.data[0])
+          ? payload.data[0]
+          : undefined
+        const code = errorCode(payload)
+        const noRecordOutcome = !Array.isArray(payload.data) || payload.data.length === 0
+        const explicitError = noRecordOutcome || first?.status === 'error'
+        if (isExplicitExpiredTokenResponse(response, payload)) {
+          throw new InvalidZohoAccessTokenError()
+        }
+        if (code === 'TOO_MANY_REQUESTS') {
+          const recordRejected = first?.status === 'error' && first.code === 'TOO_MANY_REQUESTS'
+          const topLevelRejected = noRecordOutcome
+            && payload.code === 'TOO_MANY_REQUESTS'
+            && response.status === 429
+          if (recordRejected || topLevelRejected) {
+            throw new ZohoSyncError('zoho_rate_limited', false)
+          }
+          throw responseUnconfirmed()
+        }
+        if (explicitError && ZOHO_AUTH_CODES.has(code)) {
+          throw new ZohoSyncError('zoho_auth_failed', true)
+        }
+        if (explicitError && ZOHO_VALIDATION_CODES.has(code)) {
+          throw new ZohoSyncError('zoho_invalid_lead_data', true)
+        }
+        if (response.status === 429) throw responseUnconfirmed()
+        if (!response.ok && response.status !== 207) throw responseUnconfirmed()
+
+        if (first?.status !== 'success' || first.code !== 'SUCCESS') throw responseUnconfirmed()
+
+        const details = first.details && typeof first.details === 'object'
+          ? first.details as Record<string, unknown>
+          : null
+        const id = details?.id ?? first.id
+        if ((typeof id !== 'string' && typeof id !== 'number') || !ZOHO_ID_PATTERN.test(String(id))) {
+          throw responseUnconfirmed()
+        }
+        return String(id)
+      })
     },
   }
 }
