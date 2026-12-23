@@ -21,7 +21,6 @@ import {
   Share2,
   ShieldCheck,
   Sparkles,
-  Star,
   X,
 } from 'lucide-react'
 import gsap from 'gsap'
@@ -47,9 +46,9 @@ import {
 import { company, navItems } from './data/company'
 import { destinations as destinationImageFallbacks } from './data/destinations'
 import { packages as packageImageFallbacks } from './data/packages'
-import { testimonials } from './data/testimonials'
 import horizontalLogo from './assets/tramper-logo-horizontal.png'
 import AdminApp from './admin/AdminApp'
+import GoogleReviewsSection from './components/GoogleReviewsSection'
 import { parseTextEntries } from './services/packageDetails'
 import {
   formatDepartureDate,
@@ -746,22 +745,17 @@ function Testimonials() {
   const sectionRef = useRef(null)
   useGSAP(() => {
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
-    gsap.from(sectionRef.current.querySelectorAll('.testimonial-heading, .testimonial-swiper'), {
+    gsap.from(sectionRef.current.querySelectorAll('.testimonial-heading, .google-reviews-feed'), {
       y: 24, opacity: 0, duration: 0.7, stagger: 0.12,
       scrollTrigger: { trigger: sectionRef.current, start: 'top 78%', once: true },
     })
   }, { scope: sectionRef })
 
-  if (testimonials.length === 0) return null
-
   return (
     <section className="section testimonials-section" ref={sectionRef}>
       <div className="container">
-        <div className="testimonial-heading"><SectionHeading eyebrow="TRAVELLER STORIES" title={<>Stories From Our <em>Travellers</em></>} copy="Sample placeholder reviews for development only. Approved testimonials will replace these in a later phase." /></div>
-        <Swiper className="testimonial-swiper" modules={[Navigation, Pagination, A11y, Keyboard]} slidesPerView={1} spaceBetween={18} navigation={{ nextEl: '.testimonial-next', prevEl: '.testimonial-prev' }} pagination={{ clickable: true, el: '.testimonial-pagination' }} keyboard={{ enabled: true }} breakpoints={{ 681: { slidesPerView: 2 }, 1024: { slidesPerView: 3 } }}>
-          {testimonials.map((item) => <SwiperSlide key={item.id}><article className="testimonial"><div className="testimonial-rating"><div className="stars">{[1, 2, 3, 4, 5].map((star) => <Star key={star} size={14} fill="currentColor" />)}</div><span>Placeholder</span></div><blockquote>“{item.quote}”</blockquote><div className="traveller"><span className="traveller-avatar" aria-hidden="true">{item.name.charAt(0)}</span><p>{item.name}<span>{item.trip}</span></p></div></article></SwiperSlide>)}
-        </Swiper>
-        <div className="carousel-controls testimonial-controls"><div className="testimonial-pagination" /><div className="carousel-arrows"><button className="carousel-arrow testimonial-prev" aria-label="Previous testimonial"><ChevronLeft size={18} /></button><button className="carousel-arrow testimonial-next" aria-label="Next testimonial"><ChevronRight size={18} /></button></div></div>
+        <div className="testimonial-heading"><SectionHeading eyebrow="TRAVELLER STORIES" title={<>Stories From Our <em>Travellers</em></>} copy="Discover what travellers are saying about their TRAMPER India experience." /></div>
+        <GoogleReviewsSection />
       </div>
     </section>
   )
@@ -1469,13 +1463,6 @@ function GalleryPage() {
 }
 
 function PrivacyNoticePage() {
-  const { settings } = usePublicCompanySettings()
-  const phoneHref = buildTelephoneHref(settings.contactPhone)
-  const whatsappUrl = buildWhatsAppUrl(settings.whatsappNumber)
-  const hasContactDetails = Boolean(
-    settings.contactEmail || phoneHref || whatsappUrl || settings.officeAddress,
-  )
-
   return (
     <>
       <Header />
@@ -1483,59 +1470,47 @@ function PrivacyNoticePage() {
         <section className="section privacy-notice-section">
           <div className="container">
             <article className="privacy-notice-content">
-              <span className="eyebrow">LOCAL REVIEW DRAFT · ENQUIRIES ONLY</span>
-              <h1>Enquiry privacy notice</h1>
-              <p className="privacy-notice-review">
-                This draft covers information submitted through the travel-enquiry form only. It is not a
-                complete site-wide privacy policy and has not been approved for publication.
-              </p>
+              <span className="eyebrow">TRAMPER INDIA</span>
+              <h1>Privacy Notice</h1>
+              <p><strong>Effective Date:</strong> 23 December 2026</p>
+
+              <section aria-labelledby="privacy-operator-heading">
+                <h2 id="privacy-operator-heading">Operator and Contact</h2>
+                <p>
+                  TRAMPER India, PNTC Building, E-405, Times Of India Press Rd, Satellite, Ahmedabad,
+                  Gujarat 380015, India.
+                </p>
+                <p>
+                  Email: <a href="mailto:tramperahmedabad@gmail.com">tramperahmedabad@gmail.com</a>
+                  {' '}| Phone: <a href="tel:+919016136421">+91 90161 36421</a> /{' '}
+                  <a href="tel:+916355505991">+91 63555 05991</a>
+                </p>
+              </section>
 
               <section aria-labelledby="privacy-collection-heading">
-                <h2 id="privacy-collection-heading">What we collect</h2>
+                <h2 id="privacy-collection-heading">Information Collected</h2>
                 <p>
-                  When you send an enquiry, we collect your name and mobile or WhatsApp number. We also
-                  collect the details you choose to provide, such as your email, destination, travel dates,
-                  group size and message. For a scheduled trip, we keep the package name, batch dates and
-                  quoted price at the time you enquire. Please leave passport numbers, payment details and
-                  sensitive personal information out of the message.
+                  When you submit an enquiry, we collect your name, mobile number, email, selected package
+                  or departure, expected travel date, number of travellers, and message.
                 </p>
               </section>
 
               <section aria-labelledby="privacy-use-heading">
-                <h2 id="privacy-use-heading">How we use your information</h2>
+                <h2 id="privacy-use-heading">How We Use It</h2>
                 <p>
-                  Our team uses these details to answer your questions, discuss your trip and follow up on
-                  your enquiry. Sending the form does not reserve a place or take a payment.
-                </p>
-              </section>
-
-              <section aria-labelledby="privacy-services-heading">
-                <h2 id="privacy-services-heading">Services we use</h2>
-                <p>
-                  We store enquiries in Supabase and send enquiry details to Zoho CRM so our team can manage
-                  follow-ups. We use Cloudflare Turnstile to help prevent automated submissions. Cloudflare
-                  processes technical information about your browser and connection for this check.
+                  Your details are used solely to contact you about your travel enquiry, share package
+                  quotes, and help plan your trip. We do not sell or share your personal information for
+                  third-party marketing.
                 </p>
               </section>
 
               <section aria-labelledby="privacy-choices-heading">
-                <h2 id="privacy-choices-heading">Your choices</h2>
+                <h2 id="privacy-choices-heading">Your Choices</h2>
                 <p>
-                  You can contact TRAMPER India through the contact details on this site to ask about your
-                  enquiry, request a correction or deletion, or ask us to stop contacting you about the trip.
+                  You can contact us anytime at <a href="mailto:tramperahmedabad@gmail.com">tramperahmedabad@gmail.com</a>
+                  {' '}or via <a href="tel:+919016136421">+91 90161 36421</a> /{' '}
+                  <a href="tel:+916355505991">+91 63555 05991</a> to update or delete your enquiry details.
                 </p>
-              </section>
-
-              <section aria-labelledby="privacy-contact-heading">
-                <h2 id="privacy-contact-heading">Contact TRAMPER India</h2>
-                {hasContactDetails
-                  ? <address className="privacy-contact-details">
-                    {settings.contactEmail && <a href={`mailto:${settings.contactEmail}`}>{settings.contactEmail}</a>}
-                    {phoneHref && <a href={phoneHref}>{settings.contactPhone}</a>}
-                    {whatsappUrl && <a href={whatsappUrl} target="_blank" rel="noopener noreferrer">WhatsApp</a>}
-                    {settings.officeAddress && <span>{settings.officeAddress}</span>}
-                  </address>
-                  : <p>No contact details are currently configured in the site settings.</p>}
               </section>
             </article>
           </div>

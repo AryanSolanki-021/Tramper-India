@@ -289,6 +289,7 @@ html { scroll-behavior: smooth; }
 .traveller-avatar { display: grid; width: 38px; height: 38px; flex: 0 0 38px; place-items: center; border-radius: 50%; background: #eee5dc; color: var(--orange); font-family: var(--heading); font-weight: 800; }
 .traveller p { margin: 0; font-size: 12px; font-weight: 800; }
 .traveller p span { display: block; margin-top: 4px; color: var(--muted); font-size: 9px; font-weight: 500; }
+.google-reviews-message { margin: 0; padding: 18px; color: var(--muted); font-size: 13px; text-align: center; }
 
 .enquiry-section { position: relative; min-height: 530px; overflow: hidden; display: flex; align-items: center; color: white; }
 .enquiry-image { position: absolute; inset: 0; background: linear-gradient(90deg, rgba(28,15,8,.92), rgba(28,15,8,.24)), url('https://images.unsplash.com/photo-1524498250077-390f9e378fc0?auto=format&fit=crop&w=2200&q=85') center/cover; }

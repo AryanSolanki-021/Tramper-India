@@ -378,8 +378,7 @@ export default function EnquiryForm({
             </p>}
 
           <p className="enquiry-privacy-notice">
-            By submitting this form, you agree to be contacted by TRAMPER India regarding your travel enquiry.
-            <span><Link to="/privacy">Read the enquiry privacy notice (local review draft).</Link></span>
+            By submitting this enquiry, you agree to our <Link to="/privacy">Privacy Notice</Link>. We only use your details to contact you about your trip request.
           </p>
 
           {submissionError && <p className="enquiry-submission-error" role="alert">{submissionError}</p>}

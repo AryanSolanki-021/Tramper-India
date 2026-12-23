@@ -30,7 +30,9 @@ export async function uploadPackageImage(file) {
     throw new Error(access.message || 'Only authorized administrators can upload package images.')
   }
 
-  const { data, error } = await supabase.functions.invoke('cloudinary-sign-upload', { body: {} })
+  const { data, error } = await supabase.functions.invoke('cloudinary-sign-upload', {
+    body: { file_type: file.type, file_size: file.size },
+  })
   if (error) {
     throw new Error(`Could not get a Cloudinary upload signature: ${error.message}`)
   }

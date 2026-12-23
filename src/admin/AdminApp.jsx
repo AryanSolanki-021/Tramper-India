@@ -34,6 +34,7 @@ import {
   packageImageErrorMessage,
   savePackageImages,
   uploadPackageImage,
+  validatePackageImageFile,
 } from './data/packageImagesService'
 import {
   createGalleryImage,
@@ -54,7 +55,6 @@ import {
   retireHeroVideo,
   saveHeroMedia,
   uploadHeroVideo,
-  verifyExistingHeroVideo,
 } from '../services/heroMediaService'
 import {
   DEFAULT_COMPANY_SETTINGS,
@@ -70,6 +70,16 @@ const tabs = ['Basic information', 'Departure Schedule', 'Itinerary', 'Images', 
 const AuthContext = createContext(null)
 const SettingsDirtyContext = createContext(() => {})
 
+function createBlankPackageForm() {
+  return {
+    name: '', slug: '', destination_id: '', category: '', short_description: '', detailed_description: '',
+    price: '', price_basis: 'Per person', duration_days: '', duration_nights: '',
+    itinerary: [{ day: 1, title: '', description: '' }], cover_image_url: '', gallery_image_urls: [],
+    inclusions: [''], exclusions: [''], notes: [''], pricing_terms: '',
+    is_featured: false, status: 'draft', departure_type: 'flexible', batches: [],
+  }
+}
+
 function AuthLoading() {
   return <main className="admin-auth-loading" role="status">Verifying administrator access…</main>
 }
@@ -80,6 +90,7 @@ function AdminAuthProvider({ children }) {
   const [authError, setAuthError] = useState('')
   const requestId = useRef(0)
   const mounted = useRef(false)
+  const authorizedUserId = useRef(null)
   const signInInProgress = useRef(false)
   const unauthorizedSignOut = useRef(false)
 
@@ -87,12 +98,14 @@ function AdminAuthProvider({ children }) {
     if (!mounted.current || currentRequest !== requestId.current) return { status: 'stale' }
 
     if (result.status === 'authorized') {
+      authorizedUserId.current = result.user.id
       setUser(result.user)
       setStatus('authorized')
       setAuthError('')
       return result
     }
 
+    authorizedUserId.current = null
     setUser(null)
     if (result.status === 'unauthorized') {
       setStatus('unauthenticated')
@@ -156,6 +169,7 @@ function AdminAuthProvider({ children }) {
         return { error: 'Unable to sign out. Please try again.' }
       }
       requestId.current += 1
+      authorizedUserId.current = null
       setUser(null)
       setStatus('unauthenticated')
       return { status: 'signed_out' }
@@ -174,6 +188,7 @@ function AdminAuthProvider({ children }) {
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
       if (event === 'SIGNED_OUT' || !session) {
         requestId.current += 1
+        authorizedUserId.current = null
         setUser(null)
         setStatus('unauthenticated')
         if (!unauthorizedSignOut.current) setAuthError('')
@@ -181,6 +196,7 @@ function AdminAuthProvider({ children }) {
       }
 
       if (event === 'INITIAL_SESSION' || (event === 'SIGNED_IN' && signInInProgress.current)) return
+      if (session.user.id === authorizedUserId.current) return
 
       window.clearTimeout(refreshTimer)
       refreshTimer = window.setTimeout(() => {
@@ -617,17 +633,12 @@ function PackageForm() {
   const [imageUploadNotice, setImageUploadNotice] = useState('')
   const [savedPackageId, setSavedPackageId] = useState(id || null)
   const [expectedUpdatedAt, setExpectedUpdatedAt] = useState(null)
-  const [form, setForm] = useState(() => ({
-    name: '', slug: '', destination_id: '', category: '', short_description: '', detailed_description: '',
-    price: '', price_basis: 'Per person', duration_days: '', duration_nights: '',
-    itinerary: [{ day: 1, title: '', description: '' }], cover_image_url: '', gallery_image_urls: [],
-    inclusions: [''], exclusions: [''], notes: [''], pricing_terms: '',
-    is_featured: false, status: 'draft', departure_type: 'flexible', batches: [],
-  }))
-  const [slugManuallyEdited, setSlugManuallyEdited] = useState(false)
+  const [form, setForm] = useState(createBlankPackageForm)
   const [coverImage, setCoverImage] = useState(null)
   const [galleryImages, setGalleryImages] = useState([])
   const [galleryUrlText, setGalleryUrlText] = useState('')
+  const [draftReadyKey, setDraftReadyKey] = useState(null)
+  const draftStorageKey = `admin-package-draft:${id || 'new'}`
   const imageRefsByUrl = useRef(new Map())
   const uploadingRef = useRef(false)
 
@@ -635,6 +646,7 @@ function PackageForm() {
     let active = true
     const timer = window.setTimeout(async () => {
       setLoading(true)
+      setDraftReadyKey(null)
       setLoadError('')
       setSavedPackageId(id || null)
       setExpectedUpdatedAt(null)
@@ -649,19 +661,17 @@ function PackageForm() {
         ])
         if (!active) return
         setDestinations(destinationRows)
+        let initialForm = createBlankPackageForm()
+        let initialCover = null
+        let initialGallery = []
+        let initialGalleryText = ''
         if (packageData) {
           const row = packageData.package
           setExpectedUpdatedAt(row.updated_at || null)
-          const loadedCover = packageData.coverImage
-          const loadedGallery = packageData.galleryImages
-          imageRefsByUrl.current = new Map(
-            [...(loadedCover ? [loadedCover] : []), ...loadedGallery]
-              .filter((image) => image.cloudinary_public_id)
-              .map((image) => [image.secure_url, image]),
-          )
-          setCoverImage(loadedCover)
-          setGalleryImages(loadedGallery)
-          setForm({
+          initialCover = packageData.coverImage
+          initialGallery = packageData.galleryImages
+          initialGalleryText = initialGallery.map((image) => image.secure_url).join('\n')
+          initialForm = {
             name: row.name || '',
             slug: row.slug || '',
             destination_id: row.destination_id || '',
@@ -679,8 +689,8 @@ function PackageForm() {
               description: day.description || '',
               overnight_location: day.overnight_location || '',
             })),
-            cover_image_url: loadedCover?.secure_url || '',
-            gallery_image_urls: loadedGallery.map((image) => image.secure_url),
+            cover_image_url: initialCover?.secure_url || '',
+            gallery_image_urls: initialGallery.map((image) => image.secure_url),
             inclusions: row.inclusions?.length ? row.inclusions : [''],
             exclusions: row.exclusions?.length ? row.exclusions : [''],
             notes: row.notes?.length ? row.notes : [''],
@@ -689,23 +699,41 @@ function PackageForm() {
             status: row.status || 'draft',
             departure_type: row.departure_type || 'flexible',
             batches: packageData.batches || [],
-          })
-          setGalleryUrlText(loadedGallery.map((image) => image.secure_url).join('\n'))
-        } else {
-          setForm({
-            name: '', slug: '', destination_id: '', category: '', short_description: '', detailed_description: '',
-            price: '', price_basis: 'Per person', duration_days: '', duration_nights: '',
-            itinerary: [{ day: 1, title: '', description: '' }], cover_image_url: '', gallery_image_urls: [],
-            inclusions: [''], exclusions: [''], notes: [''], pricing_terms: '',
-            is_featured: false, status: 'draft', departure_type: 'flexible', batches: [],
-          })
-          setCoverImage(null)
-          setGalleryImages([])
-          setGalleryUrlText('')
+          }
         }
-        setSlugManuallyEdited(false)
-        setDirty(false)
+        let restoredDraft = null
+        try {
+          const stored = localStorage.getItem(draftStorageKey)
+          const parsed = stored ? JSON.parse(stored) : null
+          if (parsed?.dirty === true && parsed.form && typeof parsed.form === 'object' && !Array.isArray(parsed.form)) restoredDraft = parsed
+        } catch (draftError) {
+          console.error('Unable to read the saved package draft.', draftError)
+        }
+        const nextForm = restoredDraft
+          ? { ...initialForm, ...restoredDraft.form }
+          : initialForm
+        const nextCover = restoredDraft?.coverImage ?? initialCover
+        const nextGallery = Array.isArray(restoredDraft?.galleryImages)
+          ? restoredDraft.galleryImages
+          : initialGallery
+        const nextGalleryText = typeof restoredDraft?.galleryUrlText === 'string'
+          ? restoredDraft.galleryUrlText
+          : initialGalleryText
+        setForm(nextForm)
+        if (restoredDraft?.savedPackageId) setSavedPackageId(restoredDraft.savedPackageId)
+        if (restoredDraft?.expectedUpdatedAt) setExpectedUpdatedAt(restoredDraft.expectedUpdatedAt)
+        setCoverImage(nextCover)
+        setGalleryImages(nextGallery)
+        setGalleryUrlText(nextGalleryText)
+        setActiveTab(Number.isInteger(restoredDraft?.activeTab) ? Math.min(Math.max(restoredDraft.activeTab, 0), tabs.length - 1) : 0)
+        imageRefsByUrl.current = new Map(
+          [...(nextCover ? [nextCover] : []), ...nextGallery]
+            .filter((image) => image.cloudinary_public_id)
+            .map((image) => [image.secure_url, image]),
+        )
+        setDirty(Boolean(restoredDraft))
         setErrors({})
+        setDraftReadyKey(draftStorageKey)
       } catch (loadException) {
         if (active) setLoadError(packageErrorMessage(loadException))
       } finally {
@@ -716,7 +744,33 @@ function PackageForm() {
       active = false
       window.clearTimeout(timer)
     }
-  }, [id, loadAttempt])
+  }, [draftStorageKey, id, loadAttempt])
+
+  useEffect(() => {
+    if (draftReadyKey !== draftStorageKey || !dirty) return
+    try {
+      localStorage.setItem(draftStorageKey, JSON.stringify({
+        dirty: true,
+        form,
+        savedPackageId,
+        expectedUpdatedAt,
+        coverImage,
+        galleryImages,
+        galleryUrlText,
+        activeTab,
+      }))
+    } catch (draftError) {
+      console.error('Unable to save the package draft.', draftError)
+    }
+  }, [activeTab, coverImage, dirty, draftReadyKey, draftStorageKey, expectedUpdatedAt, form, galleryImages, galleryUrlText, savedPackageId])
+
+  function clearDraft() {
+    try {
+      localStorage.removeItem(draftStorageKey)
+    } catch (draftError) {
+      console.error('Unable to clear the saved package draft.', draftError)
+    }
+  }
 
   function setValue(field, value) {
     setForm((current) => ({ ...current, [field]: value }))
@@ -738,7 +792,7 @@ function PackageForm() {
     setForm((current) => ({
       ...current,
       name: value,
-      ...(!slugManuallyEdited ? { slug: slugifyPackage(value) } : {}),
+      slug: id || savedPackageId ? current.slug : slugifyPackage(value),
     }))
     setDirty(true)
   }
@@ -795,7 +849,7 @@ function PackageForm() {
   function validate() {
     const next = {}
     if (!form.name.trim()) next.name = 'Package name is required.'
-    if (!slugifyPackage(form.slug)) next.slug = 'Package slug is required.'
+    else if (!slugifyPackage(id || savedPackageId ? form.slug : form.name)) next.name = 'Package name must produce a valid URL.'
     if (!destinations.some((item) => item.id === form.destination_id)) next.destination_id = 'Select a valid destination.'
     if (form.price !== '' && (!Number.isFinite(Number(form.price)) || Number(form.price) < 0)) next.price = 'Enter a non-negative price.'
     if (!Number.isInteger(Number(form.duration_days)) || Number(form.duration_days) < 1) next.duration_days = 'Duration must be at least 1 day.'
@@ -827,7 +881,7 @@ function PackageForm() {
     try {
       const saved = await savePackageWithItinerary(id || savedPackageId || null, {
         ...form,
-        slug: slugifyPackage(form.slug),
+        slug: id || savedPackageId ? form.slug : slugifyPackage(form.name),
         name: form.name.trim(),
         price: form.price === '' ? null : Number(form.price),
         duration_days: Number(form.duration_days),
@@ -851,6 +905,7 @@ function PackageForm() {
         setSaveError(`Package was saved, but its image references were not saved. Save again to retry: ${packageImageErrorMessage(imageSaveException)}`)
         return
       }
+      clearDraft()
       setDirty(false)
       navigate('/admin/packages', { state: { notice: `Package ${id || savedPackageId ? 'updated' : 'created'} with image references saved.` } })
     } catch (saveException) {
@@ -868,6 +923,7 @@ function PackageForm() {
         : 'Discard unsaved changes?'
       if (!window.confirm(message)) return false
     }
+    clearDraft()
     return true
   }
 
@@ -1067,13 +1123,12 @@ function PackageForm() {
           {saveError && <div className="form-error" role="alert"><AlertCircle size={16} /><span>{saveError}</span></div>}
           {activeTab === 0 && <div className="form-section"><div className="form-section-heading"><span>01</span><div><h2>Basic information</h2><p>Core details shown in package listings.</p></div></div><div className="form-grid">
             <Field label="Package name" error={errors.name} className="span-2"><input required value={form.name} onChange={(event) => updateName(event.target.value)} placeholder="e.g. Kashmir, Slowly" /></Field>
-            <Field label="Slug" error={errors.slug} className="span-2"><input required value={form.slug} onChange={(event) => { setSlugManuallyEdited(true); setValue('slug', event.target.value) }} onBlur={() => setValue('slug', slugifyPackage(form.slug))} placeholder="package-name" /></Field>
             <Field label="Destination" error={errors.destination_id}><select required value={form.destination_id} onChange={(event) => setValue('destination_id', event.target.value)}><option value="">Select destination</option>{destinations.map((item) => <option key={item.id} value={item.id}>{item.name}{item.is_published ? '' : ' (unpublished)'}</option>)}</select></Field>
             <Field label="Category"><input value={form.category} onChange={(event) => setValue('category', event.target.value)} placeholder="Mountains" /></Field>
-            <Field label="Starting price" error={errors.price}><input type="number" min="0" step="any" value={form.price} onChange={(event) => setValue('price', event.target.value)} placeholder="25000" /></Field>
+            <Field label="Starting price" error={errors.price}><input type="number" min="0" step="any" value={form.price} onChange={(event) => setValue('price', event.target.value)} onWheel={(event) => event.currentTarget.blur()} placeholder="25000" /></Field>
             <Field label="Price basis"><select value={form.price_basis} onChange={(event) => setValue('price_basis', event.target.value)}><option>Per person</option><option>Per couple</option><option>Per group</option></select></Field>
-            <Field label="Duration in days" error={errors.duration_days}><input type="number" min="1" step="1" required value={form.duration_days} onChange={(event) => setValue('duration_days', event.target.value)} /></Field>
-            <Field label="Duration in nights" error={errors.duration_nights}><input type="number" min="0" step="1" value={form.duration_nights} onChange={(event) => setValue('duration_nights', event.target.value)} /></Field>
+            <Field label="Duration in days" error={errors.duration_days}><input type="number" min="1" step="1" required value={form.duration_days} onChange={(event) => setValue('duration_days', event.target.value)} onWheel={(event) => event.currentTarget.blur()} /></Field>
+            <Field label="Duration in nights" error={errors.duration_nights}><input type="number" min="0" step="1" value={form.duration_nights} onChange={(event) => setValue('duration_nights', event.target.value)} onWheel={(event) => event.currentTarget.blur()} /></Field>
             <Field label="Short description" className="span-2"><textarea rows="3" maxLength="240" value={form.short_description || ''} onChange={(event) => setValue('short_description', event.target.value)} /></Field>
             <Field label="Detailed description" className="span-2"><textarea rows="6" value={form.detailed_description || ''} onChange={(event) => setValue('detailed_description', event.target.value)} /></Field>
           </div>{destinations.length === 0 && <div className="form-error"><AlertCircle size={16} />Create a destination before adding packages.</div>}</div>}
@@ -1122,9 +1177,11 @@ function DestinationsPage() {
   const [notice, setNotice] = useState('')
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [editing, setEditing] = useState(null)
-  const [slugManuallyEdited, setSlugManuallyEdited] = useState(false)
   const [saving, setSaving] = useState(false)
   const [deleting, setDeleting] = useState(false)
+  const [uploadingCover, setUploadingCover] = useState(false)
+  const [coverUploadError, setCoverUploadError] = useState('')
+  const coverFileInputRef = useRef(null)
   const blank = { name: '', slug: '', description: '', cover_image_url: '', is_published: false }
   const [form, setForm] = useState(blank)
   const [error, setError] = useState('')
@@ -1161,17 +1218,41 @@ function DestinationsPage() {
       cover_image_url: item.cover_image_url || '',
       is_published: item.is_published === true,
     } : { ...blank })
-    setSlugManuallyEdited(false)
     setIsModalOpen(true)
     setError('')
     setNotice('')
+    setCoverUploadError('')
+  }
+
+  async function uploadDestinationCover(event) {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) return
+
+    setCoverUploadError('')
+    try {
+      validatePackageImageFile(file)
+    } catch (validationError) {
+      setCoverUploadError(validationError.message)
+      return
+    }
+
+    setUploadingCover(true)
+    try {
+      const uploaded = await uploadPackageImage(file)
+      setForm((current) => ({ ...current, cover_image_url: uploaded.secure_url }))
+    } catch (uploadError) {
+      setCoverUploadError(packageImageErrorMessage(uploadError))
+    } finally {
+      setUploadingCover(false)
+    }
   }
 
   async function save(event) {
     event.preventDefault()
-    const slug = slugify(form.slug)
+    const slug = editing ? editing.slug : slugify(form.name)
     if (!form.name.trim()) { setError('Destination name is required.'); return }
-    if (!slug) { setError('Destination slug is required.'); return }
+    if (!slug) { setError('Destination name must produce a valid URL.'); return }
 
     const payload = {
       ...form,
@@ -1228,7 +1309,44 @@ function DestinationsPage() {
             : destinations.length === 0 ? <div className="empty-state"><Compass size={30} /><h3>No destinations yet</h3><p>Add a destination to begin managing your records.</p><button type="button" className="admin-primary" onClick={() => open()}><Plus size={16} />Add destination</button></div>
               : <div className="destination-grid">{destinations.map((item) => <article key={item.id} className="destination-admin-card"><div className="destination-admin-image">{item.cover_image_url ? <img src={item.cover_image_url} alt="" /> : <Compass size={24} />}</div><div><span>DESTINATION · {item.slug}</span><h3>{item.name}</h3><p>{item.description || 'No description provided.'}</p><div className="destination-badges"><small className={item.is_published ? 'published' : ''}>{item.is_published ? 'Published' : 'Unpublished'}</small></div></div><button type="button" onClick={() => open(item)} aria-label={`Edit ${item.name}`}><Settings size={16} /></button></article>)}</div>}
       </section>
-      {isModalOpen && <div className="admin-modal-backdrop"><section className="admin-modal" role="dialog" aria-modal="true" aria-labelledby="destination-modal-title"><div className="modal-heading"><div><span>DESTINATION</span><h2 id="destination-modal-title">{editing ? 'Edit destination' : 'Add destination'}</h2></div><button type="button" onClick={() => setIsModalOpen(false)} aria-label="Close dialog"><X size={18} /></button></div><form onSubmit={save}>{error && <div className="form-error" role="alert"><AlertCircle size={16} />{error}</div>}<div className="form-grid"><Field label="Destination name" className="span-2"><input required value={form.name} onChange={(event) => setForm((current) => ({ ...current, name: event.target.value, ...(!slugManuallyEdited ? { slug: slugify(event.target.value) } : {}) }))} /></Field><Field label="Slug" className="span-2"><input required value={form.slug} onChange={(event) => { setSlugManuallyEdited(true); setForm((current) => ({ ...current, slug: event.target.value })) }} onBlur={() => setForm((current) => ({ ...current, slug: slugify(current.slug) }))} placeholder="destination-name" /></Field><Field label="Description" className="span-2"><textarea rows="4" value={form.description} onChange={(event) => setForm((current) => ({ ...current, description: event.target.value }))} /></Field><Field label="Cover image URL" className="span-2"><input type="url" value={form.cover_image_url} onChange={(event) => setForm((current) => ({ ...current, cover_image_url: event.target.value }))} placeholder="https://" /></Field><label className="check-row"><input type="checkbox" checked={form.is_published} onChange={(event) => setForm((current) => ({ ...current, is_published: event.target.checked }))} /><span>Published</span></label></div><div className="modal-actions">{editing && <button type="button" className="admin-secondary" onClick={deleteCurrentDestination} disabled={deleting || saving}><Trash2 size={15} />{deleting ? 'Deleting…' : 'Delete'}</button>}<button type="button" className="admin-secondary" onClick={() => setIsModalOpen(false)} disabled={saving || deleting}>Cancel</button><button type="submit" className="admin-primary" disabled={saving || deleting}>{saving ? 'Saving…' : 'Save destination'}</button></div></form></section></div>}
+      {isModalOpen && <div className="admin-modal-backdrop">
+        <section className="admin-modal" role="dialog" aria-modal="true" aria-labelledby="destination-modal-title">
+          <div className="modal-heading">
+            <div><span>DESTINATION</span><h2 id="destination-modal-title">{editing ? 'Edit destination' : 'Add destination'}</h2></div>
+            <button type="button" onClick={() => setIsModalOpen(false)} aria-label="Close dialog"><X size={18} /></button>
+          </div>
+          <form onSubmit={save}>
+            {error && <div className="form-error" role="alert"><AlertCircle size={16} />{error}</div>}
+            <div className="form-grid">
+              <Field label="Destination name" className="span-2">
+                <input required value={form.name} onChange={(event) => setForm((current) => ({
+                  ...current,
+                  name: event.target.value,
+                  ...(!editing ? { slug: slugify(event.target.value) } : {}),
+                }))} />
+              </Field>
+              <Field label="Description" className="span-2">
+                <textarea rows="4" value={form.description} onChange={(event) => setForm((current) => ({ ...current, description: event.target.value }))} />
+              </Field>
+              <Field label="Cover image URL" className="span-2">
+                <input type="url" value={form.cover_image_url} onChange={(event) => setForm((current) => ({ ...current, cover_image_url: event.target.value }))} placeholder="https://" />
+                <div>
+                  <input ref={coverFileInputRef} type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" onChange={uploadDestinationCover} disabled={uploadingCover || saving || deleting} style={{ display: 'none' }} />
+                  <button type="button" className="admin-secondary" onClick={() => coverFileInputRef.current?.click()} disabled={uploadingCover || saving || deleting}><Upload size={15} />{uploadingCover ? 'Uploading…' : 'Upload cover photo'}</button>
+                </div>
+                {coverUploadError && <small className="field-error" role="alert">{coverUploadError}</small>}
+                {(() => { try { const url = new URL(form.cover_image_url.trim()); return ['http:', 'https:'].includes(url.protocol) ? <img src={url.href} alt="Destination cover preview" style={{ display: 'block', maxWidth: '140px', maxHeight: '90px', objectFit: 'cover', borderRadius: '6px', marginTop: '8px' }} /> : null } catch { return null } })()}
+              </Field>
+              <label className="check-row"><input type="checkbox" checked={form.is_published} onChange={(event) => setForm((current) => ({ ...current, is_published: event.target.checked }))} /><span>Published</span></label>
+            </div>
+            <div className="modal-actions">
+              {editing && <button type="button" className="admin-secondary" onClick={deleteCurrentDestination} disabled={deleting || saving || uploadingCover}><Trash2 size={15} />{deleting ? 'Deleting…' : 'Delete'}</button>}
+              <button type="button" className="admin-secondary" onClick={() => setIsModalOpen(false)} disabled={saving || deleting || uploadingCover}>Cancel</button>
+              <button type="submit" className="admin-primary" disabled={saving || deleting || uploadingCover}>{saving ? 'Saving…' : 'Save destination'}</button>
+            </div>
+          </form>
+        </section>
+      </div>}
     </>
   )
 }
@@ -1496,9 +1614,6 @@ function HeroMediaSettings() {
   const [uploadingVideo, setUploadingVideo] = useState(false)
   const [uploadingPoster, setUploadingPoster] = useState(false)
   const [uploadProgress, setUploadProgress] = useState(0)
-  const [existingVideoPublicId, setExistingVideoPublicId] = useState('')
-  const [verifyingExistingVideo, setVerifyingExistingVideo] = useState(false)
-  const [verifiedVideoDetails, setVerifiedVideoDetails] = useState(null)
   const [saving, setSaving] = useState(false)
   const [cleaningUp, setCleaningUp] = useState(false)
   const [cleanupPendingIds, setCleanupPendingIds] = useState([])
@@ -1525,35 +1640,12 @@ function HeroMediaSettings() {
     return () => window.clearTimeout(timer)
   }, [loadMedia])
 
-  async function retryVideoVerification() {
-    setVerifyingExistingVideo(true)
-    setVerifiedVideoDetails(null)
-    setMessage('')
-    setError('')
-    try {
-      const verified = await verifyExistingHeroVideo(existingVideoPublicId)
-      setVerifiedVideoDetails(verified)
-      setMedia((current) => ({
-        ...current,
-        media_type: 'video',
-        video_cloudinary_public_id: verified.public_id,
-        video_secure_url: verified.secure_url,
-      }))
-      setMessage('Video verified and loaded in the preview. Save and publish when ready.')
-    } catch (verificationError) {
-      setError(verificationError.message || 'Hero video verification failed.')
-    } finally {
-      setVerifyingExistingVideo(false)
-    }
-  }
-
   async function uploadVideo(event) {
     const file = event.target.files?.[0]
     event.target.value = ''
     if (!file) return
     setUploadingVideo(true)
     setUploadProgress(0)
-    setVerifiedVideoDetails(null)
     setMessage('')
     setError('')
     try {
@@ -1706,36 +1798,10 @@ function HeroMediaSettings() {
                 </Field>
                 <div className="hero-media-upload">
                   <div><strong>Hero video</strong><small>MP4 · max 100 MB · max 30 seconds · 640×360 to 1920×1080</small></div>
-                  <label className="admin-primary file-action"><Upload size={15} />{uploadingVideo ? 'Uploading…' : media.video_cloudinary_public_id ? 'Replace video' : 'Upload video'}<input type="file" accept="video/mp4,.mp4" disabled={uploadingVideo || verifyingExistingVideo || saving} onChange={uploadVideo} /></label>
+                  <label className="admin-primary file-action"><Upload size={15} />{uploadingVideo ? 'Uploading…' : media.video_cloudinary_public_id ? 'Replace video' : 'Upload video'}<input type="file" accept="video/mp4,.mp4" disabled={uploadingVideo || saving} onChange={uploadVideo} /></label>
                   {uploadingVideo && <div className="hero-upload-progress" role="status"><progress max="100" value={uploadProgress} /><span>{uploadProgress}%</span></div>}
                   {media.video_secure_url && <small className="hero-media-reference">Video uploaded and verified</small>}
                 </div>
-                {import.meta.env.DEV && <div className="hero-media-retry">
-                  <strong>Retry verification (development)</strong>
-                  <Field label="Existing Cloudinary public ID">
-                    <input
-                      value={existingVideoPublicId}
-                      onChange={(event) => setExistingVideoPublicId(event.target.value)}
-                      placeholder="Paste the video's Cloudinary public ID"
-                      autoComplete="off"
-                      disabled={verifyingExistingVideo}
-                    />
-                  </Field>
-                  <button
-                    type="button"
-                    className="admin-secondary"
-                    onClick={() => void retryVideoVerification()}
-                    disabled={verifyingExistingVideo || uploadingVideo || saving || !existingVideoPublicId.trim()}
-                  >
-                    {verifyingExistingVideo ? 'Verifying…' : 'Retry Video Verification'}
-                  </button>
-                  {verifiedVideoDetails && <dl className="hero-video-details" role="status">
-                    <div><dt>Secure URL</dt><dd><a href={verifiedVideoDetails.secure_url} target="_blank" rel="noreferrer">{verifiedVideoDetails.secure_url}</a></dd></div>
-                    <div><dt>Duration</dt><dd>{verifiedVideoDetails.duration} seconds</dd></div>
-                    <div><dt>Dimensions</dt><dd>{verifiedVideoDetails.width} × {verifiedVideoDetails.height}</dd></div>
-                    <div><dt>File size</dt><dd>{verifiedVideoDetails.bytes.toLocaleString()} bytes ({(verifiedVideoDetails.bytes / (1024 * 1024)).toFixed(2)} MB)</dd></div>
-                  </dl>}
-                </div>}
                 <div className="hero-media-upload">
                   <div><strong>Fallback poster image</strong><small>JPG, PNG or WebP · max 5 MB</small></div>
                   <label className="admin-secondary file-action"><Upload size={15} />{uploadingPoster ? 'Uploading…' : media.poster_secure_url ? 'Replace poster' : 'Upload poster'}<input type="file" accept="image/jpeg,image/png,image/webp" disabled={uploadingPoster || saving} onChange={uploadPoster} /></label>
@@ -1758,7 +1824,7 @@ function HeroMediaSettings() {
             </div>
             <div className="hero-media-actions">
               <small>New uploads are retained if publishing fails so you can retry safely. Replaced videos are retired only after the new public setting is confirmed.</small>
-              <button type="submit" className="admin-primary" disabled={saving || uploadingVideo || uploadingPoster || verifyingExistingVideo || !validForSave}>
+              <button type="submit" className="admin-primary" disabled={saving || uploadingVideo || uploadingPoster || !validForSave}>
                 <Check size={16} />{saving ? 'Saving…' : media.is_published ? 'Save and publish' : 'Save changes'}
               </button>
             </div>
