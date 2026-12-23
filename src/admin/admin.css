@@ -196,10 +196,11 @@
 .destination-badges small.published { background: #eaf5ed; color: #4c8058; }
 .admin-modal-backdrop { position: fixed; z-index: 80; inset: 0; display: grid; place-items: center; padding: 20px; background: rgba(20,18,16,.55); }
 .admin-modal { width: min(650px,100%); max-height: 90vh; overflow: auto; border-radius: 12px; background: white; box-shadow: 0 24px 70px rgba(0,0,0,.2); }
-.modal-heading { display: flex; justify-content: space-between; border-bottom: 1px solid #eeeae6; padding: 18px 20px; }
+.modal-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; border-bottom: 1px solid #eeeae6; padding: 18px 24px 18px 20px; }
 .modal-heading span { color: #ff5f01; font-size: 8px; font-weight: 800; letter-spacing: .12em; }
 .modal-heading h2 { margin: 4px 0 0; font-size: 18px; }
-.modal-heading button { width: 34px; height: 34px; border: 1px solid #eeeae6; border-radius: 50%; background: white; }
+.modal-heading button { display: inline-flex; flex-shrink: 0; align-items: center; justify-content: center; width: 36px; height: 36px; border: 1px solid #eeeae6; border-radius: 9999px; padding: 0; background: white; line-height: 1; }
+.modal-heading button svg { display: block; width: 16px; height: 16px; margin: 0; }
 .admin-modal form { padding: 20px; }
 .admin-modal .check-row { align-self: end; }
 .modal-actions { display: flex; justify-content: flex-end; gap: 8px; border-top: 1px solid #eeeae6; margin-top: 20px; padding-top: 14px; }
