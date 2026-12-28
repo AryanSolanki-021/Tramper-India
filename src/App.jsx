@@ -21,6 +21,7 @@ import {
   Share2,
   ShieldCheck,
   Sparkles,
+  Star,
   X,
 } from 'lucide-react'
 import gsap from 'gsap'
@@ -84,6 +85,12 @@ gsap.registerPlugin(ScrollTrigger)
 
 const AdminApp = lazy(() => import('./admin/AdminApp'))
 const currentYear = new Date().getFullYear()
+
+// Update these values to match your live Google Business Profile / Featurable summary.
+const HERO_REVIEWS_SUMMARY = {
+  rating: '4.9',
+  reviewCount: '729',
+}
 
 function Logo() {
   return (
@@ -354,6 +361,7 @@ function Hero() {
       .from('.hero h1', { y: 36, opacity: 0, duration: 0.75 }, '-=0.28')
       .from('.hero-content p', { y: 20, opacity: 0, duration: 0.55 }, '-=0.38')
       .from('.hero-actions', { y: 16, opacity: 0, duration: 0.55 }, '-=0.34')
+      .from('.hero-reviews-badge', { y: 12, opacity: 0, duration: 0.45 }, '-=0.28')
       .from('.hero-scroll', { opacity: 0, duration: 0.5 }, '-=0.15')
 
     gsap.to('.hero-poster, .hero-video', {
@@ -389,6 +397,24 @@ function Hero() {
           <Link className="button" to="/packages">Explore packages <ArrowRight size={17} /></Link>
           <Link className="button button-outline-light" to="/#about">About TRAMPER <ArrowRight size={17} /></Link>
         </div>
+        <a
+          className="hero-reviews-badge"
+          href="#reviews"
+          onClick={(event) => {
+            event.preventDefault()
+            document.getElementById('reviews')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+          }}
+          aria-label={`Rated ${HERO_REVIEWS_SUMMARY.rating} out of 5 from ${HERO_REVIEWS_SUMMARY.reviewCount} Google reviews — jump to reviews`}
+        >
+          <span className="hero-reviews-stars" aria-hidden="true">
+            {Array.from({ length: 5 }, (_, index) => (
+              <Star key={index} size={16} fill="currentColor" strokeWidth={0} />
+            ))}
+          </span>
+          <strong>{HERO_REVIEWS_SUMMARY.rating}</strong>
+          <span className="hero-reviews-divider" aria-hidden="true">·</span>
+          <span>{HERO_REVIEWS_SUMMARY.reviewCount} Google reviews</span>
+        </a>
       </div>
       <div className="hero-scroll"><span>Scroll to explore</span><ChevronDown size={18} /></div>
     </section>
@@ -771,7 +797,7 @@ function Testimonials() {
   }, { scope: sectionRef })
 
   return (
-    <section className="section testimonials-section" ref={sectionRef}>
+    <section className="section testimonials-section" id="reviews" ref={sectionRef}>
       <div className="container">
         <div className="testimonial-heading"><SectionHeading eyebrow="TRAVELLER STORIES" title={<>Stories From Our <em>Travellers</em></>} copy="Discover what travellers are saying about their TRAMPER India experience." /></div>
         <GoogleReviewsSection />
@@ -833,10 +859,18 @@ function CompanySocialLinks({ settings }) {
   )
 }
 
+function buildMapsUrl(address) {
+  const trimmed = String(address || '').trim()
+  return trimmed
+    ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(trimmed)}`
+    : ''
+}
+
 function Footer() {
   const { settings } = usePublicCompanySettings()
   const whatsappUrl = buildWhatsAppUrl(settings.whatsappNumber)
   const phoneHref = buildTelephoneHref(settings.contactPhone)
+  const addressMapsUrl = buildMapsUrl(settings.officeAddress)
   const hasSocialLinks = getSocialLinks(settings).length > 0
   const footerRef = useRef(null)
   useGSAP(() => {
@@ -862,7 +896,11 @@ function Footer() {
           <h3>Contact</h3>
           {settings.contactEmail && <a href={`mailto:${settings.contactEmail}`}>{settings.contactEmail}</a>}
           {phoneHref && <a href={phoneHref}>{settings.contactPhone}</a>}
-          {settings.officeAddress && <span className="footer-address">{settings.officeAddress}</span>}
+          {settings.officeAddress && (
+            addressMapsUrl
+              ? <a className="footer-address" href={addressMapsUrl} target="_blank" rel="noopener noreferrer">{settings.officeAddress}</a>
+              : <span className="footer-address">{settings.officeAddress}</span>
+          )}
           {whatsappUrl && <a href={whatsappUrl} target="_blank" rel="noopener noreferrer">WhatsApp</a>}
         </div>
         <div><h3>Stay connected</h3>{hasSocialLinks ? <CompanySocialLinks settings={settings} /> : <p className="footer-social-empty">Social links will appear here when available.</p>}</div>
@@ -946,12 +984,13 @@ function ContactPage() {
     : ''
   const whatsappUrl = buildWhatsAppUrl(settings.whatsappNumber)
   const phoneHref = buildTelephoneHref(settings.contactPhone)
+  const addressMapsUrl = buildMapsUrl(settings.officeAddress)
   const contactMethods = [
     { label: 'Email', value: settings.contactEmail, href: settings.contactEmail ? `mailto:${settings.contactEmail}` : '', Icon: Mail },
     { label: 'Phone', value: settings.contactPhone, href: phoneHref, Icon: Phone },
     { label: 'WhatsApp', value: settings.whatsappNumber, href: whatsappUrl, Icon: MessageCircle },
-    { label: 'Office address', value: settings.officeAddress, href: '', Icon: MapPin },
-  ].filter((item) => item.value && (item.label === 'Office address' || item.href))
+    { label: 'Office address', value: settings.officeAddress, href: addressMapsUrl, Icon: MapPin },
+  ].filter((item) => item.value && item.href)
 
   useEffect(() => {
     let active = true
@@ -1036,7 +1075,24 @@ function ContactPage() {
             <p>Prefer to speak with us directly? Use any of the contact details below.</p>
             {error && <p className="contact-settings-error" role="status">{error}</p>}
             {!error && contactMethods.length > 0 && <div className="contact-methods">
-              {contactMethods.map(({ label, value, href, Icon }) => <article key={label}><Icon size={20} /><div><strong>{label}</strong>{href ? <a href={href} target={label === 'WhatsApp' ? '_blank' : undefined} rel={label === 'WhatsApp' ? 'noopener noreferrer' : undefined}>{value}</a> : <span>{value}</span>}</div></article>)}
+              {contactMethods.map(({ label, value, href, Icon }) => {
+                const isExternal = label === 'WhatsApp' || label === 'Office address'
+                return (
+                  <article key={label}>
+                    <Icon size={20} />
+                    <div>
+                      <strong>{label}</strong>
+                      <a
+                        href={href}
+                        target={isExternal ? '_blank' : undefined}
+                        rel={isExternal ? 'noopener noreferrer' : undefined}
+                      >
+                        {value}
+                      </a>
+                    </div>
+                  </article>
+                )
+              })}
             </div>}
             {!error && contactMethods.length === 0 && <p className="contact-empty">Contact information has not been added yet.</p>}
             <CompanySocialLinks settings={settings} />
@@ -1125,14 +1181,12 @@ function PackageDetailsPage() {
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
   const [loadedSlug, setLoadedSlug] = useState('')
-  const [openItineraryDay, setOpenItineraryDay] = useState(0)
   useEffect(() => {
     let active = true
     getPackageBySlug(slug)
       .then((packageRecord) => {
         if (active) {
           setItem(packageRecord)
-          setOpenItineraryDay(0)
           setError('')
         }
       })
@@ -1267,38 +1321,19 @@ function PackageDetailsPage() {
                 {item.itinerary.map((day, index) => {
                   const dayNumber = day.dayNumber ?? index + 1
                   const title = day.title?.trim() || `Day ${dayNumber}`
-                  const isExpanded = openItineraryDay === index
-                  const triggerId = `package-itinerary-trigger-${item.id}-${index}`
-                  const panelId = `package-itinerary-panel-${item.id}-${index}`
 
                   return (
-                    <article className={isExpanded ? 'is-open' : ''} key={day.id || `${dayNumber}-${index}`}>
-                      <h3 className="package-itinerary-heading">
-                        <button
-                          type="button"
-                          className="package-itinerary-trigger"
-                          id={triggerId}
-                          aria-expanded={isExpanded}
-                          aria-controls={panelId}
-                          onClick={() => setOpenItineraryDay(isExpanded ? -1 : index)}
-                        >
-                          <span className="package-itinerary-day">DAY {dayNumber}</span>
-                          <span className="package-itinerary-title">{title}</span>
-                          <ChevronDown className="package-itinerary-chevron" size={20} aria-hidden="true" />
-                        </button>
+                    <article className="is-open" key={day.id || `${dayNumber}-${index}`}>
+                      <h3 className="package-itinerary-heading package-itinerary-header">
+                        <span className="package-itinerary-day">DAY {dayNumber}</span>
+                        <span className="package-itinerary-title">{title}</span>
                       </h3>
-                      <div
-                        className={`package-itinerary-panel${isExpanded ? ' is-open' : ''}`}
-                        id={panelId}
-                        role="region"
-                        aria-labelledby={triggerId}
-                        aria-hidden={!isExpanded}
-                      >
-                        <div className="package-itinerary-panel-inner">
+                      {(day.description || day.overnightLocation) && (
+                        <div className="package-itinerary-body">
                           {day.description && <p>{day.description}</p>}
                           {day.overnightLocation && <small>Overnight in {day.overnightLocation}</small>}
                         </div>
-                      </div>
+                      )}
                     </article>
                   )
                 })}
