@@ -652,6 +652,9 @@ function Destinations() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
+  const [paused, setPaused] = useState(false)
+  const [interactionVersion, setInteractionVersion] = useState(0)
+  const swiperRef = useRef(null)
 
   useEffect(() => {
     let active = true
@@ -671,6 +674,19 @@ function Destinations() {
     return () => { active = false }
   }, [attempt])
 
+  useEffect(() => {
+    if (items.length <= 1 || paused) return undefined
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
+    if (reducedMotion.matches) return undefined
+    const timer = window.setInterval(() => {
+      const swiper = swiperRef.current
+      if (!swiper || swiper.destroyed || reducedMotion.matches) return
+      if (swiper.isEnd) swiper.slideTo(0)
+      else swiper.slideNext()
+    }, 3800)
+    return () => window.clearInterval(timer)
+  }, [items.length, paused, interactionVersion])
+
   function retry() {
     setLoading(true)
     setError('')
@@ -682,12 +698,17 @@ function Destinations() {
       <div className="destination-heading-wrap"><div className="container"><SectionHeading eyebrow="FIND YOUR HORIZON" title={<>Where Will You <em>Go Next?</em></>} /></div></div>
       {loading ? <div className="container"><p className="empty-content" role="status">Loading destinations…</p></div>
         : error ? <div className="container"><p className="empty-content" role="alert">{error} <button type="button" className="text-link" onClick={retry}>Retry</button></p></div>
-          : items.length ? <div className="container destination-carousel-shell">
+          : items.length ? <div
+            className="container destination-carousel-shell"
+            onMouseEnter={() => setPaused(true)}
+            onMouseLeave={() => setPaused(false)}
+          >
             <Swiper
               className="destination-carousel"
               role="region"
               aria-label="Featured destinations"
               modules={[Navigation, A11y, Keyboard]}
+              onSwiper={(swiper) => { swiperRef.current = swiper }}
               slidesPerView={1}
               spaceBetween={12}
               breakpoints={{
@@ -700,6 +721,7 @@ function Destinations() {
               }}
               keyboard={{ enabled: true, onlyInViewport: true }}
               a11y={{ enabled: true, prevSlideMessage: 'Previous destination', nextSlideMessage: 'Next destination' }}
+              rewind
               watchOverflow
               speed={350}
             >
@@ -712,10 +734,20 @@ function Destinations() {
             {items.length > 1 && (
               <div className="carousel-controls destination-carousel-controls">
                 <div className="carousel-arrows">
-                  <button className="carousel-arrow featured-destination-prev" type="button" aria-label="Previous destinations">
+                  <button
+                    className="carousel-arrow featured-destination-prev"
+                    type="button"
+                    aria-label="Previous destinations"
+                    onClick={() => setInteractionVersion((value) => value + 1)}
+                  >
                     <ChevronLeft size={18} />
                   </button>
-                  <button className="carousel-arrow featured-destination-next" type="button" aria-label="Next destinations">
+                  <button
+                    className="carousel-arrow featured-destination-next"
+                    type="button"
+                    aria-label="Next destinations"
+                    onClick={() => setInteractionVersion((value) => value + 1)}
+                  >
                     <ChevronRight size={18} />
                   </button>
                 </div>
