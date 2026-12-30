@@ -62,6 +62,7 @@ import {
   getPackagesByDestination,
   getPublishedDestinations,
   getPublishedPackages,
+  getTrendingPackages,
   searchPublicTravel,
 } from './services/publicTravelService'
 import {
@@ -303,6 +304,9 @@ function Hero() {
   const heroRef = useRef(null)
   const videoRef = useRef(null)
   const [heroMedia, setHeroMedia] = useState(defaultHeroMedia)
+  const [trendingPackages, setTrendingPackages] = useState([])
+  const [activeTrendingIndex, setActiveTrendingIndex] = useState(0)
+  const [trendingPaused, setTrendingPaused] = useState(false)
   const [displayPreferences, setDisplayPreferences] = useState(() => ({
     isMobile: window.matchMedia('(max-width: 680px)').matches,
     reducedMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches,
@@ -316,8 +320,28 @@ function Hero() {
         if (active && media) setHeroMedia(media)
       })
       .catch((error) => console.error('Unable to load published hero media.', error))
+    getTrendingPackages()
+      .then((pkgs) => {
+        if (active) {
+          setTrendingPackages(pkgs)
+          setActiveTrendingIndex(0)
+        }
+      })
+      .catch((error) => console.error('Unable to load trending packages.', error))
     return () => { active = false }
   }, [])
+
+  useEffect(() => {
+    if (trendingPackages.length <= 1 || trendingPaused) return undefined
+    const timer = window.setInterval(() => {
+      setActiveTrendingIndex((index) => (index + 1) % trendingPackages.length)
+    }, 3500)
+    return () => window.clearInterval(timer)
+  }, [trendingPackages.length, trendingPaused])
+
+  const activeTrending = trendingPackages.length
+    ? trendingPackages[activeTrendingIndex % trendingPackages.length]
+    : null
 
   useEffect(() => {
     const mobileQuery = window.matchMedia('(max-width: 680px)')
@@ -361,7 +385,7 @@ function Hero() {
       .from('.hero h1', { y: 36, opacity: 0, duration: 0.75 }, '-=0.28')
       .from('.hero-content p', { y: 20, opacity: 0, duration: 0.55 }, '-=0.38')
       .from('.hero-actions', { y: 16, opacity: 0, duration: 0.55 }, '-=0.34')
-      .from('.hero-reviews-badge', { y: 12, opacity: 0, duration: 0.45 }, '-=0.28')
+      .from('.hero-meta-row', { y: 12, opacity: 0, duration: 0.45 }, '-=0.28')
       .from('.hero-scroll', { opacity: 0, duration: 0.5 }, '-=0.15')
 
     gsap.to('.hero-poster, .hero-video', {
@@ -397,24 +421,38 @@ function Hero() {
           <Link className="button" to="/packages">Explore packages <ArrowRight size={17} /></Link>
           <Link className="button button-outline-light" to="/#about">About TRAMPER <ArrowRight size={17} /></Link>
         </div>
-        <a
-          className="hero-reviews-badge"
-          href="#reviews"
-          onClick={(event) => {
-            event.preventDefault()
-            document.getElementById('reviews')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-          }}
-          aria-label={`Rated ${HERO_REVIEWS_SUMMARY.rating} out of 5 from ${HERO_REVIEWS_SUMMARY.reviewCount} Google reviews — jump to reviews`}
-        >
-          <span className="hero-reviews-stars" aria-hidden="true">
-            {Array.from({ length: 5 }, (_, index) => (
-              <Star key={index} size={16} fill="currentColor" strokeWidth={0} />
-            ))}
-          </span>
-          <strong>{HERO_REVIEWS_SUMMARY.rating}</strong>
-          <span className="hero-reviews-divider" aria-hidden="true">·</span>
-          <span>{HERO_REVIEWS_SUMMARY.reviewCount} Google reviews</span>
-        </a>
+        <div className="hero-meta-row">
+          <a
+            className="hero-reviews-badge"
+            href="#reviews"
+            onClick={(event) => {
+              event.preventDefault()
+              document.getElementById('reviews')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+            }}
+            aria-label={`Rated ${HERO_REVIEWS_SUMMARY.rating} out of 5 from ${HERO_REVIEWS_SUMMARY.reviewCount} Google reviews — jump to reviews`}
+          >
+            <span className="hero-reviews-stars" aria-hidden="true">
+              {Array.from({ length: 5 }, (_, index) => (
+                <Star key={index} size={16} fill="currentColor" strokeWidth={0} />
+              ))}
+            </span>
+            <strong>{HERO_REVIEWS_SUMMARY.rating}</strong>
+            <span className="hero-reviews-divider" aria-hidden="true">·</span>
+            <span>{HERO_REVIEWS_SUMMARY.reviewCount} Google reviews</span>
+          </a>
+          {activeTrending && (
+            <Link
+              className="hero-trending-pill"
+              to={`/packages/${activeTrending.slug}`}
+              onMouseEnter={() => setTrendingPaused(true)}
+              onMouseLeave={() => setTrendingPaused(false)}
+            >
+              <span className="hero-trending-label">Trending</span>
+              <span className="hero-trending-name" key={activeTrending.slug}>{activeTrending.name}</span>
+              <ArrowRight size={14} aria-hidden="true" />
+            </Link>
+          )}
+        </div>
       </div>
       <div className="hero-scroll"><span>Scroll to explore</span><ChevronDown size={18} /></div>
     </section>
@@ -1338,6 +1376,15 @@ function PackageDetailsPage() {
                   )
                 })}
               </div>
+            </div>
+          </section>
+        )}
+        {item.hotelOptions?.trim() && (
+          <section className="section package-notes-section package-hotels-section">
+            <div className="container package-notes-card">
+              <span className="eyebrow">STAYS &amp; ACCOMMODATION</span>
+              <h2>Hotel Options</h2>
+              <p className="package-hotel-options">{item.hotelOptions}</p>
             </div>
           </section>
         )}

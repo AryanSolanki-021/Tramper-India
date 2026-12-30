@@ -23,6 +23,10 @@ const PACKAGE_COLUMNS = [
   'exclusions',
   'notes',
   'pricing_terms',
+  'hotel_options',
+  'sort_order',
+  'featured_order',
+  'is_trending',
   'cover_image_url',
   'gallery_image_urls',
   'status',
@@ -107,6 +111,10 @@ function mapPackageRecord(record, imageRows = [], itinerary = [], batchRows = []
     exclusions: parseTextEntries(record.exclusions),
     notes: parseTextEntries(record.notes),
     pricingTerms: record.pricing_terms || '',
+    hotelOptions: record.hotel_options || '',
+    sortOrder: record.sort_order ?? 0,
+    featuredOrder: record.featured_order ?? 0,
+    isTrending: record.is_trending === true,
     departureType: fixedDeparture ? 'fixed' : 'flexible',
     upcomingDepartures,
     nearestDepartureDate: upcomingDepartures[0]?.departure_date || null,
@@ -206,7 +214,9 @@ export async function getPublishedDestinations() {
 }
 
 export async function getPublishedPackages() {
-  const { data, error } = await publishedPackageQuery().order('created_at', { ascending: false })
+  const { data, error } = await publishedPackageQuery()
+    .order('sort_order', { ascending: true })
+    .order('created_at', { ascending: false })
   if (error) throw new Error(`Unable to load published packages: ${error.message}`)
   return mapPackageRecords(data || [])
 }
@@ -214,8 +224,18 @@ export async function getPublishedPackages() {
 export async function getFeaturedPackages() {
   const { data, error } = await publishedPackageQuery()
     .eq('is_featured', true)
+    .order('featured_order', { ascending: true })
     .order('created_at', { ascending: false })
   if (error) throw new Error(`Unable to load featured packages: ${error.message}`)
+  return mapPackageRecords(data || [])
+}
+
+export async function getTrendingPackages() {
+  const { data, error } = await publishedPackageQuery()
+    .eq('is_trending', true)
+    .order('sort_order', { ascending: true })
+    .order('created_at', { ascending: false })
+  if (error) throw new Error(`Unable to load trending packages: ${error.message}`)
   return mapPackageRecords(data || [])
 }
 
@@ -278,6 +298,7 @@ export async function getDestinationBySlug(slug) {
 export async function getPackagesByDestination(destinationId) {
   const { data, error } = await publishedPackageQuery()
     .eq('destination_id', destinationId)
+    .order('sort_order', { ascending: true })
     .order('created_at', { ascending: false })
 
   if (error) throw new Error(`Unable to load destination packages: ${error.message}`)

@@ -20,6 +20,10 @@ const PACKAGE_COLUMNS = [
   'exclusions',
   'notes',
   'pricing_terms',
+  'hotel_options',
+  'sort_order',
+  'featured_order',
+  'is_trending',
   'cover_image_url',
   'gallery_image_urls',
   'status',
@@ -39,6 +43,7 @@ export async function fetchPackages() {
   const { data, error } = await supabase
     .from('packages')
     .select(PACKAGE_COLUMNS)
+    .order('sort_order', { ascending: true })
     .order('created_at', { ascending: false })
 
   if (error) throw error
@@ -166,6 +171,14 @@ export async function savePackageWithItinerary(packageId, input, itinerary, expe
   const durationNights = input.duration_nights === '' || input.duration_nights === null || input.duration_nights === undefined
     ? null
     : Number(input.duration_nights)
+  const sortOrder = input.sort_order === '' || input.sort_order === null || input.sort_order === undefined
+    ? 0
+    : Number(input.sort_order)
+  const featuredOrder = input.featured_order === '' || input.featured_order === null || input.featured_order === undefined
+    ? 0
+    : Number(input.featured_order)
+  if (!Number.isInteger(sortOrder)) throw new Error('Sort order must be a whole number.')
+  if (!Number.isInteger(featuredOrder)) throw new Error('Featured order must be a whole number.')
   if (price !== null && (!Number.isFinite(price) || price < 0)) throw new Error('Enter a non-negative package price.')
   if (!Number.isInteger(durationDays) || durationDays < 1) throw new Error('Package duration must be at least one day.')
   if (durationNights !== null && (!Number.isInteger(durationNights) || durationNights < 0)) {
@@ -228,7 +241,16 @@ export async function savePackageWithItinerary(packageId, input, itinerary, expe
   const { data, error } = await supabase.rpc('save_admin_package_with_departures', packagePayload)
   if (error) throw error
   if (!data?.package?.id) throw new Error('Supabase did not return the saved package record.')
-  return data
+
+  const { data: updatedPackage, error: extrasError } = await supabase.rpc('save_admin_package_extras', {
+    p_package_id: data.package.id,
+    p_hotel_options: input.hotel_options?.trim() || null,
+    p_sort_order: sortOrder,
+    p_featured_order: featuredOrder,
+    p_is_trending: input.is_trending === true,
+  })
+  if (extrasError) throw extrasError
+  return { ...data, package: updatedPackage || data.package }
 }
 
 export async function setPackageStatus(id, status, expectedUpdatedAt) {

@@ -104,6 +104,8 @@
 .package-name small { color: #969087; }
 .package-state { display: grid; justify-items: start; gap: 4px; }
 .package-state small { color: #a53d00; font-size: 8px; }
+.package-state .package-trending-badge { color: #b45309; font-weight: 800; }
+.package-state .package-order-meta { color: #8c857d; }
 .row-actions { display: flex; gap: 4px; }
 .row-actions a, .row-actions button { width: 28px; height: 28px; display: grid; place-items: center; border: 1px solid #ebe7e2; border-radius: 6px; background: white; color: #777067; text-decoration: none; cursor: pointer; }
 .row-actions a:hover, .row-actions button:hover { border-color: #ffb78d; color: #ff5f01; }
@@ -172,7 +174,7 @@
 .package-preview > div > div { display: flex; align-items: center; justify-content: space-between; border-top: 1px solid #eee9e4; padding-top: 12px; }
 .package-preview strong { color: #ff5f01; }
 .package-preview small { color: #777067; }
-.publish-options { display: grid; grid-template-columns: 1fr 230px; align-items: end; gap: 16px; margin-top: 16px; }
+.publish-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; gap: 14px; margin-top: 16px; }
 .check-row { min-height: 48px; display: flex !important; grid-template-columns: none; align-items: center; gap: 9px; border: 1px solid #e9e6e1; border-radius: 8px; padding: 9px 11px; }
 .check-row input { width: 16px; height: 16px; accent-color: #ff5f01; }
 .check-row span { display: grid; gap: 3px; }
