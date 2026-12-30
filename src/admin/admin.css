@@ -386,9 +386,65 @@
 .departure-price-note { margin: 0 0 14px; color: #777168; font-size: 12px; line-height: 1.6; }
 .departure-batch-list { display: grid; gap: 12px; margin-bottom: 14px; }
 .departure-batch-editor { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 0 14px; border: 1px solid #eeebe7; border-radius: 9px; padding: 14px; background: #fffdfa; }
-.departure-batch-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
-.departure-batch-fields small { color: #969087; font-size: 10px; font-weight: 400; }
-.departure-remove-button { grid-column: 2; grid-row: 1; align-self: start; margin-top: 19px; color: #a1372d; white-space: nowrap; }
+.departure-batch-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; gap: 12px; }
+.departure-batch-fields .admin-field { align-content: start; }
+.departure-batch-fields .admin-field > span { min-height: 15px; line-height: 1.5; }
+.departure-batch-fields small { color: #969087; font-size: 10px; font-weight: 400; line-height: 1.4; }
+.departure-remove-button { grid-column: 2; grid-row: 1; align-self: start; height: 42px; margin-top: 22px; color: #a1372d; white-space: nowrap; }
+
+.admin-field input[type="file"],
+.gallery-admin-form input[type="file"],
+.admin-modal input[type="file"] {
+  display: block;
+  height: auto;
+  min-height: 48px;
+  padding: 8px 12px;
+  color: #6b7280;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.4;
+  cursor: pointer;
+}
+.admin-field input[type="file"]::file-selector-button,
+.gallery-admin-form input[type="file"]::file-selector-button,
+.admin-modal input[type="file"]::file-selector-button,
+.admin-field input[type="file"]::-webkit-file-upload-button,
+.gallery-admin-form input[type="file"]::-webkit-file-upload-button,
+.admin-modal input[type="file"]::-webkit-file-upload-button {
+  margin-right: 12px;
+  border: 1px solid #f2b793;
+  border-radius: 8px;
+  padding: 6px 14px;
+  background: #fff4ed;
+  color: #c2410c;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.25;
+  cursor: pointer;
+  transition: background 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+.admin-field input[type="file"]:hover::file-selector-button,
+.gallery-admin-form input[type="file"]:hover::file-selector-button,
+.admin-modal input[type="file"]:hover::file-selector-button,
+.admin-field input[type="file"]:hover::-webkit-file-upload-button,
+.gallery-admin-form input[type="file"]:hover::-webkit-file-upload-button,
+.admin-modal input[type="file"]:hover::-webkit-file-upload-button {
+  border-color: #ea580c;
+  background: #ffeadb;
+  color: #9a3412;
+}
+.admin-field input[type="file"]:disabled,
+.gallery-admin-form input[type="file"]:disabled,
+.admin-modal input[type="file"]:disabled {
+  cursor: not-allowed;
+  opacity: 0.65;
+}
+.admin-field input[type="file"]:disabled::file-selector-button,
+.gallery-admin-form input[type="file"]:disabled::file-selector-button,
+.admin-modal input[type="file"]:disabled::file-selector-button {
+  cursor: not-allowed;
+}
 
 @media (max-width: 680px) {
   .departure-batch-editor { grid-template-columns: minmax(0, 1fr); gap: 12px; }
