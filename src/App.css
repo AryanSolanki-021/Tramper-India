@@ -906,6 +906,9 @@ body { overflow-x: clip; }
 .package-price-facts span { display: grid; gap: 3px; }
 .package-price-facts small { color: var(--muted); font-size: 10px; }
 .package-price-card .button { min-height: 44px; margin-top: 4px; text-decoration: none; }
+.button-outline-dark { border-color: var(--line); background: white; color: var(--ink); }
+.button-outline-dark:hover { border-color: var(--orange); background: var(--ivory); color: var(--orange); }
+.package-pdf-button { width: 100%; }
 
 .package-pricing-terms { margin-top: 4px; border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; background: #fffdfb; }
 .package-pricing-terms ul { display: grid; gap: 6px; margin: 8px 0 0; padding-left: 19px; list-style: disc; color: var(--muted); font-size: 12px; line-height: 1.55; }

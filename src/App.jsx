@@ -8,6 +8,7 @@ import {
   ChevronDown,
   Compass,
   CirclePlay,
+  Download,
   HeartHandshake,
   Mail,
   MapPin,
@@ -1309,6 +1310,18 @@ function PackageDetailsPage() {
                 {item.priceBasis && <span><small>Price basis</small>{item.priceBasis}</span>}
               </div>
               <Link className="button" to="/contact" state={{ enquiry: enquiryState }}>Enquire now <ArrowRight size={16} /></Link>
+              {item.itineraryPdfUrl && (
+                <a
+                  className="button button-outline-dark package-pdf-button"
+                  href={item.itineraryPdfUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  download
+                >
+                  <Download size={16} aria-hidden="true" />
+                  Download Itinerary (PDF)
+                </a>
+              )}
               {pricingTerms.length > 0 && <article className="package-pricing-terms">
                 <span className="eyebrow">PRICING &amp; BOOKING TERMS</span>
                 <ul>{pricingTerms.map((term, index) => <li key={`${term}-${index}`}>{term}</li>)}</ul>

@@ -23,6 +23,7 @@ import {
   savePackageWithItinerary,
   setPackageStatus,
   slugifyPackage,
+  uploadPackageItineraryPdf,
 } from './data/packagesService'
 import {
   formatDeparturePrice,
@@ -76,7 +77,7 @@ function createBlankPackageForm() {
     price: '', price_basis: 'Per person', duration_days: '', duration_nights: '',
     itinerary: [{ day: 1, title: '', description: '' }], cover_image_url: '', gallery_image_urls: [],
     inclusions: [''], exclusions: [''], notes: [''], pricing_terms: '', hotel_options: '',
-    sort_order: 0, featured_order: 0, is_trending: false,
+    sort_order: 0, featured_order: 0, is_trending: false, itinerary_pdf_url: '',
     is_featured: false, status: 'draft', departure_type: 'flexible', batches: [],
   }
 }
@@ -634,6 +635,9 @@ function PackageForm() {
   const [uploading, setUploading] = useState(false)
   const [uploadingKind, setUploadingKind] = useState('')
   const [imageUploadNotice, setImageUploadNotice] = useState('')
+  const [pdfUploading, setPdfUploading] = useState(false)
+  const [pdfUploadError, setPdfUploadError] = useState('')
+  const [pdfUploadNotice, setPdfUploadNotice] = useState('')
   const [savedPackageId, setSavedPackageId] = useState(id || null)
   const [expectedUpdatedAt, setExpectedUpdatedAt] = useState(null)
   const [form, setForm] = useState(createBlankPackageForm)
@@ -702,6 +706,7 @@ function PackageForm() {
             sort_order: row.sort_order ?? 0,
             featured_order: row.featured_order ?? 0,
             is_trending: row.is_trending === true,
+            itinerary_pdf_url: row.itinerary_pdf_url || '',
             is_featured: row.is_featured === true,
             status: row.status || 'draft',
             departure_type: row.departure_type || 'flexible',
@@ -1122,10 +1127,43 @@ function PackageForm() {
     return <><PageHeader title={id ? 'Edit package' : 'Add package'} subtitle="Package and itinerary editor" /><div className="form-error" role="alert"><AlertCircle size={16} />{loadError}</div><button type="button" className="admin-secondary" onClick={() => setLoadAttempt((attempt) => attempt + 1)}>Try again</button></>
   }
 
+  async function chooseItineraryPdf(event) {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) return
+    setPdfUploadError('')
+    setPdfUploadNotice('')
+    setPdfUploading(true)
+    try {
+      const publicUrl = await uploadPackageItineraryPdf(file, form.slug || slugifyPackage(form.name) || 'package')
+      setValue('itinerary_pdf_url', publicUrl)
+      setPdfUploadNotice('Itinerary PDF uploaded. Save the package to keep this link.')
+    } catch (uploadError) {
+      setPdfUploadError(packageErrorMessage(uploadError))
+    } finally {
+      setPdfUploading(false)
+    }
+  }
+
+  function clearItineraryPdf() {
+    setValue('itinerary_pdf_url', '')
+    setPdfUploadError('')
+    setPdfUploadNotice('Itinerary PDF removed. Save the package to apply this change.')
+  }
+
+  const itineraryPdfFilename = (() => {
+    if (!form.itinerary_pdf_url) return ''
+    try {
+      return decodeURIComponent(new URL(form.itinerary_pdf_url).pathname.split('/').pop() || 'itinerary.pdf')
+    } catch {
+      return form.itinerary_pdf_url.split('/').pop() || 'itinerary.pdf'
+    }
+  })()
+
   return (
-    <><div className="form-titlebar"><Link to="/admin/packages" onClick={(event) => { if (uploading || !handleLeave('/admin/packages')) event.preventDefault() }}><ChevronLeft size={17} />Packages</Link><div><button type="button" className="admin-secondary" disabled={saving || uploading} onClick={() => { if (handleLeave('/admin/packages')) navigate('/admin/packages') }}>Cancel</button><button type="button" className="admin-primary" onClick={save} disabled={saving || uploading}>{saving ? 'Saving…' : uploading ? 'Uploading…' : 'Save package'}</button></div></div>
+    <><div className="form-titlebar"><Link to="/admin/packages" onClick={(event) => { if (uploading || pdfUploading || !handleLeave('/admin/packages')) event.preventDefault() }}><ChevronLeft size={17} />Packages</Link><div><button type="button" className="admin-secondary" disabled={saving || uploading || pdfUploading} onClick={() => { if (handleLeave('/admin/packages')) navigate('/admin/packages') }}>Cancel</button><button type="button" className="admin-primary" onClick={save} disabled={saving || uploading || pdfUploading}>{saving ? 'Saving…' : uploading || pdfUploading ? 'Uploading…' : 'Save package'}</button></div></div>
       <PageHeader title={id ? 'Edit package' : 'Add package'} subtitle="Package and itinerary editor" />
-      <div className="package-form-layout"><aside className="form-tabs">{tabs.map((tab, index) => <button type="button" key={tab} className={activeTab === index ? 'active' : ''} disabled={uploading} onClick={() => setActiveTab(index)}><span>{index + 1}</span>{tab}{index < activeTab && <Check size={15} />}</button>)}</aside>
+      <div className="package-form-layout"><aside className="form-tabs">{tabs.map((tab, index) => <button type="button" key={tab} className={activeTab === index ? 'active' : ''} disabled={uploading || pdfUploading} onClick={() => setActiveTab(index)}><span>{index + 1}</span>{tab}{index < activeTab && <Check size={15} />}</button>)}</aside>
         <section className="package-form-panel">
           {saveError && <div className="form-error" role="alert"><AlertCircle size={16} /><span>{saveError}</span></div>}
           {activeTab === 0 && <div className="form-section"><div className="form-section-heading"><span>01</span><div><h2>Basic information</h2><p>Core details shown in package listings.</p></div></div><div className="form-grid">
@@ -1168,9 +1206,26 @@ function PackageForm() {
             <Field label="Gallery image URLs (one per line)" className="span-2"><textarea rows="3" value={galleryUrlText} onChange={(event) => setGalleryUrls(event.target.value)} placeholder="https://example.com/image.jpg" /><div className="gallery-preview">{galleryImages.map((image, index) => <article key={`${image.cloudinary_public_id || image.secure_url}-${index}`}><div className="gallery-image-tile"><img src={image.secure_url} alt={image.alt_text || `Gallery image ${index + 1}`} /><div className="gallery-image-actions"><button type="button" disabled={uploading || index === 0} onClick={() => moveGalleryImage(index, -1)} aria-label={`Move gallery image ${index + 1} up`}><ChevronUp size={14} /></button><button type="button" disabled={uploading || index === galleryImages.length - 1} onClick={() => moveGalleryImage(index, 1)} aria-label={`Move gallery image ${index + 1} down`}><ChevronDown size={14} /></button>{image.cloudinary_public_id && <button type="button" disabled={uploading} onClick={() => updateCoverImageFromGallery(image.secure_url)} aria-label={`Use gallery image ${index + 1} as cover`}><Image size={14} /></button>}<button type="button" disabled={uploading} onClick={() => removeGalleryImage(index)} aria-label={`Remove gallery image ${index + 1}`}><Trash2 size={14} /></button></div></div><input value={image.alt_text || ''} aria-label={`Gallery image ${index + 1} alt text`} onChange={(event) => updateGalleryImageAlt(index, event.target.value)} /></article>)}</div></Field>
             <Field label="Select gallery images" className="span-2"><input type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" multiple disabled={uploading || saving} onChange={chooseGallery} /><small className="image-upload-note">{galleryFileStatus()}</small>{errors.gallery && <small className="field-error" role="alert">{errors.gallery}</small>}<small className="image-upload-note">Removing or replacing an image removes its package reference only. Cloudinary assets are not deleted.</small></Field>
           </div></div>}
-          {activeTab === 4 && <div className="form-section"><div className="form-section-heading"><span>05</span><div><h2>Additional details</h2><p>Clarify inclusions, exclusions and terms.</p></div></div><div className="detail-lists">{[['inclusions','Inclusions'],['exclusions','Exclusions'],['notes','Important travel notes']].map(([field, label]) => <section key={field}><h3>{label}</h3>{form[field].map((item, index) => <div className="list-editor" key={index}><input value={item} onChange={(event) => setList(field, index, event.target.value)} /><button type="button" onClick={() => removeList(field, index)}><Trash2 size={15} /></button></div>)}<button type="button" className="add-inline" onClick={() => addList(field)}><Plus size={14} />Add item</button></section>)}</div><Field label="Pricing terms" className="pricing-field"><textarea rows="5" value={form.pricing_terms || ''} onChange={(event) => setValue('pricing_terms', event.target.value)} /></Field><Field label="Hotel options" className="pricing-field"><textarea rows="4" value={form.hotel_options || ''} onChange={(event) => setValue('hotel_options', event.target.value)} placeholder="One hotel or category per line (optional)" /></Field></div>}
+          {activeTab === 4 && <div className="form-section"><div className="form-section-heading"><span>05</span><div><h2>Additional details</h2><p>Clarify inclusions, exclusions and terms.</p></div></div><div className="detail-lists">{[['inclusions','Inclusions'],['exclusions','Exclusions'],['notes','Important travel notes']].map(([field, label]) => <section key={field}><h3>{label}</h3>{form[field].map((item, index) => <div className="list-editor" key={index}><input value={item} onChange={(event) => setList(field, index, event.target.value)} /><button type="button" onClick={() => removeList(field, index)}><Trash2 size={15} /></button></div>)}<button type="button" className="add-inline" onClick={() => addList(field)}><Plus size={14} />Add item</button></section>)}</div><Field label="Pricing terms" className="pricing-field"><textarea rows="5" value={form.pricing_terms || ''} onChange={(event) => setValue('pricing_terms', event.target.value)} /></Field><Field label="Hotel options" className="pricing-field"><textarea rows="4" value={form.hotel_options || ''} onChange={(event) => setValue('hotel_options', event.target.value)} placeholder="One hotel or category per line (optional)" /></Field>
+          <div className="admin-field pricing-field itinerary-pdf-field">
+            <span>Itinerary PDF</span>
+            <input type="file" accept="application/pdf,.pdf" disabled={pdfUploading || saving} onChange={chooseItineraryPdf} />
+            {pdfUploading && <small className="image-upload-note" role="status">Uploading itinerary PDF…</small>}
+            {pdfUploadError && <small className="field-error" role="alert">{pdfUploadError}</small>}
+            {pdfUploadNotice && <small className="image-upload-note" role="status">{pdfUploadNotice}</small>}
+            {form.itinerary_pdf_url && (
+              <div className="itinerary-pdf-current">
+                <strong title={itineraryPdfFilename}>{itineraryPdfFilename}</strong>
+                <div>
+                  <a className="admin-secondary" href={form.itinerary_pdf_url} target="_blank" rel="noopener noreferrer"><Eye size={14} />View</a>
+                  <button type="button" className="admin-secondary" disabled={pdfUploading || saving} onClick={clearItineraryPdf}><Trash2 size={14} />Remove</button>
+                </div>
+              </div>
+            )}
+          </div>
+          </div>}
           {activeTab === 5 && <div className="form-section"><div className="form-section-heading"><span>06</span><div><h2>Preview & publish</h2><p>Review the package and choose its publication status.</p></div></div><div className="package-preview"><img src={coverSource} alt="" /><div><span>{selectedDestination?.name || 'Destination'}</span><h3>{form.name || 'Untitled package'}</h3><p>{form.short_description || 'Add a short description.'}</p><div><strong>{form.price !== '' && form.price !== null ? `₹${Number(form.price).toLocaleString('en-IN')}` : '₹—'}</strong><small>{form.duration_days || '—'} days / {form.duration_nights === '' ? '—' : form.duration_nights} nights</small></div></div></div><div className="publish-options"><label className="check-row"><input type="checkbox" checked={!!form.is_featured} onChange={(event) => setValue('is_featured', event.target.checked)} /><span><strong>Featured package</strong><small>Only published packages with published destinations are eligible for public display.</small></span></label><label className="check-row"><input type="checkbox" checked={!!form.is_trending} onChange={(event) => setValue('is_trending', event.target.checked)} /><span><strong>Trending package</strong><small>Highlight this published package on the homepage hero.</small></span></label><Field label="Publication status"><select value={form.status} onChange={(event) => setValue('status', event.target.value)}><option value="draft">Draft / Unpublished</option><option value="published">Published</option><option value="archived">Archived</option></select></Field><Field label="Sort order (Packages page)"><input type="number" step="1" value={form.sort_order ?? 0} onChange={(event) => setValue('sort_order', event.target.value)} /></Field><Field label="Featured order (Homepage)"><input type="number" step="1" value={form.featured_order ?? 0} onChange={(event) => setValue('featured_order', event.target.value)} /></Field></div></div>}
-          <div className="form-navigation"><button type="button" className="admin-secondary" disabled={activeTab === 0 || saving || uploading} onClick={() => setActiveTab((value) => value - 1)}><ChevronLeft size={16} />Back</button>{activeTab < tabs.length - 1 ? <button type="button" className="admin-primary" disabled={uploading} onClick={() => setActiveTab((value) => value + 1)}>Continue<ArrowRight size={16} /></button> : <button type="button" className="admin-primary" onClick={save} disabled={saving || uploading}>{saving ? 'Saving…' : uploading ? 'Uploading…' : <><Check size={16} />Save package</>}</button>}</div>
+          <div className="form-navigation"><button type="button" className="admin-secondary" disabled={activeTab === 0 || saving || uploading || pdfUploading} onClick={() => setActiveTab((value) => value - 1)}><ChevronLeft size={16} />Back</button>{activeTab < tabs.length - 1 ? <button type="button" className="admin-primary" disabled={uploading || pdfUploading} onClick={() => setActiveTab((value) => value + 1)}>Continue<ArrowRight size={16} /></button> : <button type="button" className="admin-primary" onClick={save} disabled={saving || uploading || pdfUploading}>{saving ? 'Saving…' : uploading || pdfUploading ? 'Uploading…' : <><Check size={16} />Save package</>}</button>}</div>
         </section>
       </div>
     </>

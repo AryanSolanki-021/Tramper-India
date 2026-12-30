@@ -24,6 +24,7 @@ const PACKAGE_COLUMNS = [
   'sort_order',
   'featured_order',
   'is_trending',
+  'itinerary_pdf_url',
   'cover_image_url',
   'gallery_image_urls',
   'status',
@@ -37,6 +38,24 @@ const PACKAGE_COLUMNS = [
 export function slugifyPackage(value) {
   return String(value || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim()
     .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
+}
+
+export async function uploadPackageItineraryPdf(file, slug) {
+  if (!file) throw new Error('Select a PDF file to upload.')
+  const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name || '')
+  if (!isPdf) throw new Error('Only PDF files are supported for the itinerary upload.')
+
+  const safeSlug = slugifyPackage(slug) || 'package'
+  const filePath = `${safeSlug}-${Date.now()}.pdf`
+  const { error: uploadError } = await supabase.storage
+    .from('package-pdfs')
+    .upload(filePath, file, { contentType: 'application/pdf', upsert: true })
+
+  if (uploadError) throw uploadError
+
+  const { data } = supabase.storage.from('package-pdfs').getPublicUrl(filePath)
+  if (!data?.publicUrl) throw new Error('Unable to resolve the uploaded PDF public URL.')
+  return data.publicUrl
 }
 
 export async function fetchPackages() {
@@ -248,6 +267,7 @@ export async function savePackageWithItinerary(packageId, input, itinerary, expe
     p_sort_order: sortOrder,
     p_featured_order: featuredOrder,
     p_is_trending: input.is_trending === true,
+    p_itinerary_pdf_url: input.itinerary_pdf_url?.trim() || null,
   })
   if (extrasError) throw extrasError
   return { ...data, package: updatedPackage || data.package }
