@@ -53,9 +53,9 @@ import GoogleReviewsSection from './components/GoogleReviewsSection'
 import { parseTextEntries } from './services/packageDetails'
 import {
   formatDepartureDate,
-  formatDeparturePrice,
   getEffectiveDeparturePrice,
 } from './services/packageDepartures'
+import DepartureCalendar from './components/DepartureCalendar'
 import {
   getDestinationBySlug,
   getFeaturedPackages,
@@ -1328,6 +1328,32 @@ function PackageDetailsPage() {
   const startingPrice = item.departureType === 'fixed'
     ? item.startingPrice
     : item.price === null ? 'Price on request' : item.startingPrice
+  const hasUpcomingDepartures = item.departureType === 'fixed' && item.upcomingDepartures.length > 0
+  const hasItinerary = item.itinerary.length > 0
+  const showSideBySideItineraryDepartures = hasUpcomingDepartures && hasItinerary
+  const itineraryList = (
+    <div className="package-itinerary">
+      {item.itinerary.map((day, index) => {
+        const dayNumber = day.dayNumber ?? index + 1
+        const title = day.title?.trim() || `Day ${dayNumber}`
+
+        return (
+          <article className="is-open" key={day.id || `${dayNumber}-${index}`}>
+            <h3 className="package-itinerary-heading package-itinerary-header">
+              <span className="package-itinerary-day">DAY {dayNumber}</span>
+              <span className="package-itinerary-title">{title}</span>
+            </h3>
+            {(day.description || day.overnightLocation) && (
+              <div className="package-itinerary-body">
+                {day.description && <p>{day.description}</p>}
+                {day.overnightLocation && <small>Overnight in {day.overnightLocation}</small>}
+              </div>
+            )}
+          </article>
+        )
+      })}
+    </div>
+  )
 
   return (
     <>
@@ -1385,66 +1411,58 @@ function PackageDetailsPage() {
             </aside>
           </div>
         </section>
-        {item.departureType === 'fixed' && <section className="section upcoming-departures-section">
-          <div className="container">
-            <SectionHeading eyebrow="SCHEDULED JOURNEYS" title={<>Upcoming <em>Departures</em></>} />
-            {item.upcomingDepartures.length
-              ? <div className="upcoming-departure-grid">{item.upcomingDepartures.map((batch) => {
-                const price = getEffectiveDeparturePrice(batch, item.price)
-                const batchEnquiry = {
-                  ...enquiryState,
-                  batchId: batch.id,
-                  batchSnapshot: {
-                    departureDate: batch.departure_date,
-                    returnDate: batch.return_date,
-                    effectivePrice: price,
-                  },
-                }
-                return <article className="upcoming-departure-card" key={batch.id}>
-                  <CalendarDays size={19} aria-hidden="true" />
-                  <div className="upcoming-departure-dates">
-                    <strong>{formatDepartureDate(batch.departure_date)} – {formatDepartureDate(batch.return_date)}</strong>
-                    <span>{item.durationDays ?? '—'} days / {item.durationNights ?? '—'} nights</span>
-                  </div>
-                  <div className="upcoming-departure-price">
-                    <strong>{formatDeparturePrice(price)}</strong>
-                    <span>{item.priceBasis || 'Per person'}</span>
-                  </div>
-                  <Link className="button" to="/contact" state={{ enquiry: batchEnquiry }}>Enquire Now <ArrowRight size={15} /></Link>
-                </article>
-              })}
+        {showSideBySideItineraryDepartures && (
+          <section className="section package-itinerary-departures-section">
+            <div className="container package-itinerary-departures-grid">
+              <div className="package-itinerary-column">
+                <SectionHeading eyebrow="THE JOURNEY" title={<>Your <em>Itinerary</em></>} />
+                {itineraryList}
               </div>
-              : <div className="no-upcoming-departures">
-                <p>New departure dates will be announced soon. Contact us for upcoming schedules.</p>
-                <Link className="button" to="/contact" state={{ enquiry: enquiryState }}>General enquiry <ArrowRight size={15} /></Link>
-              </div>}
-          </div>
-        </section>}
-        {item.itinerary.length > 0 && (
+              <aside className="package-departures-column" aria-label="Upcoming departures">
+                <SectionHeading eyebrow="SCHEDULED JOURNEYS" title={<>Upcoming <em>Departures</em></>} />
+                <DepartureCalendar
+                  key={item.id}
+                  batches={item.upcomingDepartures}
+                  packagePrice={item.price}
+                  priceBasis={item.priceBasis}
+                  durationDays={item.durationDays}
+                  durationNights={item.durationNights}
+                  enquiryState={enquiryState}
+                />
+              </aside>
+            </div>
+          </section>
+        )}
+        {!showSideBySideItineraryDepartures && item.departureType === 'fixed' && (
+          <section className="section upcoming-departures-section">
+            <div className="container">
+              <SectionHeading eyebrow="SCHEDULED JOURNEYS" title={<>Upcoming <em>Departures</em></>} />
+              {item.upcomingDepartures.length
+                ? (
+                  <div className="upcoming-calendar-solo">
+                    <DepartureCalendar
+                      key={item.id}
+                      batches={item.upcomingDepartures}
+                      packagePrice={item.price}
+                      priceBasis={item.priceBasis}
+                      durationDays={item.durationDays}
+                      durationNights={item.durationNights}
+                      enquiryState={enquiryState}
+                    />
+                  </div>
+                )
+                : <div className="no-upcoming-departures">
+                  <p>New departure dates will be announced soon. Contact us for upcoming schedules.</p>
+                  <Link className="button" to="/contact" state={{ enquiry: enquiryState }}>General enquiry <ArrowRight size={15} /></Link>
+                </div>}
+            </div>
+          </section>
+        )}
+        {!showSideBySideItineraryDepartures && hasItinerary && (
           <section className="section package-itinerary-section">
             <div className="container">
               <SectionHeading eyebrow="THE JOURNEY" title={<>Your <em>Itinerary</em></>} />
-              <div className="package-itinerary">
-                {item.itinerary.map((day, index) => {
-                  const dayNumber = day.dayNumber ?? index + 1
-                  const title = day.title?.trim() || `Day ${dayNumber}`
-
-                  return (
-                    <article className="is-open" key={day.id || `${dayNumber}-${index}`}>
-                      <h3 className="package-itinerary-heading package-itinerary-header">
-                        <span className="package-itinerary-day">DAY {dayNumber}</span>
-                        <span className="package-itinerary-title">{title}</span>
-                      </h3>
-                      {(day.description || day.overnightLocation) && (
-                        <div className="package-itinerary-body">
-                          {day.description && <p>{day.description}</p>}
-                          {day.overnightLocation && <small>Overnight in {day.overnightLocation}</small>}
-                        </div>
-                      )}
-                    </article>
-                  )
-                })}
-              </div>
+              {itineraryList}
             </div>
           </section>
         )}

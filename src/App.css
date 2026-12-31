@@ -1089,3 +1089,413 @@ body { overflow-x: clip; }
   .upcoming-departure-grid { max-width: 1280px; }
   .package-notes-card { max-width: 1160px; }
 }
+
+/* Side-by-side Itinerary & Upcoming Departures layout */
+.package-itinerary-departures-section {
+  background: #fffdfb;
+  padding-block: clamp(32px, 4vw, 48px);
+}
+.package-itinerary-departures-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(320px, 1fr);
+  grid-template-areas: "itinerary departures";
+  align-items: start;
+  gap: 2rem;
+}
+.package-itinerary-column {
+  grid-area: itinerary;
+  min-width: 0;
+}
+.package-departures-column {
+  grid-area: departures;
+  min-width: 0;
+  position: sticky;
+  top: 96px;
+  align-self: start;
+}
+.package-itinerary-departures-grid .section-heading {
+  max-width: none;
+  margin: 0 0 18px;
+  text-align: left;
+}
+.package-itinerary-departures-grid .section-heading h2 {
+  margin: 8px 0 0;
+  font-size: clamp(26px, 2.7vw, 34px);
+  line-height: 1.12;
+  letter-spacing: -0.025em;
+}
+.package-itinerary-departures-grid .package-itinerary {
+  max-width: none;
+  margin-inline: 0;
+}
+.upcoming-calendar-solo {
+  width: min(100%, 440px);
+  margin-inline: auto;
+}
+
+/* Interactive Departure Calendar */
+.departure-calendar-card {
+  display: grid;
+  gap: 12px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: clamp(16px, 2vw, 20px);
+  background: var(--white);
+  box-shadow: var(--shadow);
+}
+.departure-calendar-header {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) 36px;
+  align-items: center;
+  gap: 8px;
+}
+.departure-calendar-nav {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--white);
+  color: var(--ink);
+  transition: background 160ms ease, border-color 160ms ease, color 160ms ease, opacity 160ms ease;
+}
+.departure-calendar-nav:hover:not(:disabled) {
+  border-color: var(--orange);
+  background: var(--ivory);
+  color: var(--orange);
+}
+.departure-calendar-nav:focus-visible {
+  outline: 3px solid rgba(255, 95, 1, 0.28);
+  outline-offset: 2px;
+}
+.departure-calendar-nav:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+.departure-calendar-month-heading {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  min-width: 0;
+  text-align: center;
+}
+.departure-calendar-month-title {
+  margin: 0;
+  color: var(--ink);
+  font-family: var(--heading);
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.015em;
+}
+.departure-calendar-month-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 16px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+.departure-calendar-dot,
+.departure-month-chip-dot,
+.legend-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  flex: 0 0 6px;
+  border-radius: 50%;
+  background: var(--orange);
+}
+.departure-month-strip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow-x: auto;
+  padding-bottom: 2px;
+  scrollbar-width: none;
+}
+.departure-month-strip::-webkit-scrollbar {
+  display: none;
+}
+.departure-month-chip {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 0 10px;
+  background: var(--white);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+.departure-month-chip:hover {
+  border-color: #efc5a9;
+  color: var(--ink);
+}
+.departure-month-chip.is-active {
+  border-color: var(--orange);
+  background: rgba(255, 95, 1, 0.1);
+  color: var(--deep-brown);
+}
+.departure-month-chip:focus-visible {
+  outline: 2px solid var(--orange);
+  outline-offset: 2px;
+}
+.departure-calendar-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  text-align: center;
+}
+.departure-calendar-weekdays span {
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.departure-calendar-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  grid-template-rows: repeat(6, 36px);
+  row-gap: 4px;
+}
+.departure-calendar-cell {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  height: 36px;
+}
+.departure-calendar-cell.is-in-other-span {
+  background: rgba(255, 95, 1, 0.055);
+}
+.departure-calendar-cell.is-in-selected-span {
+  background: rgba(255, 95, 1, 0.14);
+}
+.departure-calendar-cell.is-in-selected-span.is-span-start {
+  border-top-left-radius: 999px;
+  border-bottom-left-radius: 999px;
+}
+.departure-calendar-cell.is-in-selected-span.is-span-end {
+  border-top-right-radius: 999px;
+  border-bottom-right-radius: 999px;
+}
+.departure-calendar-cell.is-in-selected-span:nth-child(7n + 1) {
+  border-top-left-radius: 999px;
+  border-bottom-left-radius: 999px;
+}
+.departure-calendar-cell.is-in-selected-span:nth-child(7n) {
+  border-top-right-radius: 999px;
+  border-bottom-right-radius: 999px;
+}
+.departure-day-label {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 500;
+}
+.departure-calendar-cell.is-outside .departure-day-label {
+  color: var(--muted);
+  opacity: 0.35;
+}
+.departure-calendar-cell.is-in-selected-span .departure-day-label {
+  color: var(--deep-brown);
+  font-weight: 600;
+}
+.departure-calendar-cell.is-today .departure-day-label {
+  box-shadow: inset 0 0 0 1px rgba(101, 37, 1, 0.35);
+  font-weight: 700;
+}
+.departure-day-button {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  padding: 0;
+  background: var(--orange);
+  color: var(--white);
+  font-size: 12px;
+  font-weight: 700;
+  transition: background 150ms ease, transform 150ms ease, box-shadow 150ms ease;
+}
+.departure-day-button:hover {
+  background: var(--burnt-orange);
+  transform: scale(1.06);
+}
+.departure-day-button.is-selected {
+  background: var(--orange);
+  box-shadow: 0 0 0 2px var(--white), 0 0 0 4px var(--deep-brown);
+}
+.departure-day-button.is-selected:hover {
+  background: var(--burnt-orange);
+}
+.departure-day-button:focus-visible {
+  outline: 3px solid rgba(255, 95, 1, 0.36);
+  outline-offset: 2px;
+}
+.departure-calendar-legend {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.departure-calendar-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.legend-span {
+  display: inline-block;
+  width: 14px;
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(255, 95, 1, 0.22);
+  border: 1px solid rgba(255, 95, 1, 0.35);
+}
+.departure-selected-summary {
+  display: flex;
+  min-height: 162px;
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+.departure-selected-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.departure-selected-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--orange);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.departure-selected-duration {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 500;
+}
+.departure-selected-dates {
+  color: var(--ink);
+  font-family: var(--heading);
+  font-size: 15px;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.departure-selected-price-row {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  margin-top: 2px;
+}
+.departure-selected-price-row strong {
+  color: var(--orange);
+  font-family: var(--heading);
+  font-size: 22px;
+  line-height: 1.1;
+  letter-spacing: -0.025em;
+}
+.departure-selected-price-row span {
+  color: var(--muted);
+  font-size: 12px;
+}
+.departure-selected-cta {
+  width: 100%;
+  min-height: 46px;
+  margin-top: 6px;
+  text-decoration: none;
+}
+.departure-month-empty {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  text-align: center;
+}
+.departure-month-empty-title {
+  margin: 0;
+  color: var(--ink);
+  font-family: var(--heading);
+  font-size: 14px;
+  font-weight: 700;
+}
+.departure-month-empty-copy {
+  margin: 0;
+  max-width: 24ch;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.departure-month-jump-button {
+  min-height: 38px;
+  margin-top: 6px;
+  padding-inline: 16px;
+  font-size: 10px;
+}
+
+@media (max-width: 1023px) {
+  .package-itinerary-departures-grid {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "departures"
+      "itinerary";
+    gap: 28px;
+  }
+  .package-departures-column {
+    position: static;
+    width: min(100%, 460px);
+    margin-inline: auto;
+  }
+  .package-itinerary-departures-grid .section-heading {
+    text-align: center;
+  }
+}
+
+@media (max-width: 400px) {
+  .departure-calendar-card {
+    padding: 14px 12px;
+  }
+  .departure-calendar-grid {
+    grid-template-rows: repeat(6, 34px);
+    row-gap: 3px;
+  }
+  .departure-calendar-cell {
+    height: 34px;
+  }
+  .departure-day-button,
+  .departure-day-label {
+    width: 30px;
+    height: 30px;
+    font-size: 11px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .departure-day-button:hover {
+    transform: none;
+  }
+}
