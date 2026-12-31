@@ -17,6 +17,7 @@ import {
   updateDestination as saveDestination,
 } from './data/destinationsService'
 import {
+  deletePackage,
   fetchPackageWithItinerary,
   fetchPackages,
   packageErrorMessage,
@@ -252,7 +253,7 @@ function useAdminPackages() {
     return () => window.clearTimeout(timer)
   }, [refreshPackages])
 
-  return { packages, loading, error, refreshPackages }
+  return { packages, setPackages, loading, error, refreshPackages }
 }
 
 function packageImage(item) {
@@ -562,9 +563,10 @@ function PackagesPage() {
   const [category, setCategory] = useState('')
   const [sort, setSort] = useState('sort_order')
   const [archivingId, setArchivingId] = useState(null)
+  const [deletingId, setDeletingId] = useState(null)
   const [actionError, setActionError] = useState('')
   const [actionNotice, setActionNotice] = useState('')
-  const { packages, loading, error, refreshPackages } = useAdminPackages()
+  const { packages, setPackages, loading, error, refreshPackages } = useAdminPackages()
   const location = useLocation()
   let items = packages.filter((item) => [
     item.name,
@@ -600,6 +602,25 @@ function PackagesPage() {
     }
   }
 
+  async function remove(item) {
+    const confirmed = window.confirm(
+      `Delete "${item.name}"? All its departure batches, departures, itinerary days, and images will also be removed. Existing customer enquiries will be kept.`,
+    )
+    if (!confirmed) return
+    setDeletingId(item.id)
+    setActionError('')
+    setActionNotice('')
+    try {
+      await deletePackage(item.id)
+      setPackages((current) => current.filter((pkg) => pkg.id !== item.id))
+      setActionNotice(`"${item.name}" was deleted.`)
+    } catch (deleteError) {
+      setActionError(packageErrorMessage(deleteError))
+    } finally {
+      setDeletingId(null)
+    }
+  }
+
   return (
     <><PageHeader title="Packages" subtitle="Create, publish and organise travel packages." action={<Link className="admin-primary" to="/admin/packages/new"><Plus size={16} />Add package</Link>} />
       {location.state?.notice && <div className="saved-indicator package-notice"><Check size={15} />{location.state.notice}</div>}
@@ -609,7 +630,7 @@ function PackagesPage() {
         <div className="table-toolbar"><div className="table-search"><Search size={16} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search packages…" /></div><select value={destination} onChange={(event) => setDestination(event.target.value)}><option value="">All destinations</option>{destinations.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select><select value={status} onChange={(event) => setStatus(event.target.value)}><option value="">All statuses</option><option value="published">Published</option><option value="draft">Draft</option><option value="archived">Archived</option></select><select value={category} onChange={(event) => setCategory(event.target.value)}><option value="">All categories</option>{categories.map((item) => <option key={item}>{item}</option>)}</select><select value={sort} onChange={(event) => setSort(event.target.value)}><option value="sort_order">Sort: Order</option><option value="name">Sort: Name</option><option value="updated">Sort: Updated</option></select></div>
         {loading ? <div className="empty-state" role="status"><Package size={30} /><h3>Loading packages</h3><p>Fetching package records from Supabase…</p></div>
           : error ? <div className="empty-state"><Package size={30} /><h3>Packages could not be loaded</h3><p>Use Try again above after resolving the reported error.</p></div>
-            : items.length ? <div className="package-table"><div className="package-table-head"><span>Package</span><span>Destination</span><span>Price</span><span>Duration</span><span>State</span><span>Actions</span></div>{items.map((item) => <article key={item.id}><div className="package-name"><img src={packageImage(item)} alt="" /><div><strong>{item.name}</strong><small>{item.category || '—'}</small></div></div><span>{item.destination?.name || 'Unknown destination'}</span><strong>{item.price !== null && item.price !== undefined ? `₹${Number(item.price).toLocaleString('en-IN')}` : '₹—'}</strong><span>{item.duration_days || '—'} days</span><div className="package-state"><span className={`status ${item.status}`}>{item.status}</span>{item.is_featured && <small>Featured (#{item.featured_order ?? 0})</small>}{item.is_trending && <small className="package-trending-badge">Trending</small>}<small className="package-order-meta">Order #{item.sort_order ?? 0}</small></div><div className="row-actions"><Link to={`/packages/${item.slug}`} title="Preview" onClick={(event) => { event.preventDefault(); window.open(`/packages/${item.slug}`, '_blank') }}><Eye size={16} /></Link><Link to={`/admin/packages/${item.id}/edit`} title="Edit"><Settings size={16} /></Link>{item.status !== 'archived' && <button type="button" onClick={() => archive(item)} title="Archive" disabled={archivingId === item.id}><Archive size={16} /></button>}</div></article>)}</div>
+            : items.length ? <div className="package-table"><div className="package-table-head"><span>Package</span><span>Destination</span><span>Price</span><span>Duration</span><span>State</span><span>Actions</span></div>{items.map((item) => <article key={item.id}><div className="package-name"><img src={packageImage(item)} alt="" /><div><strong>{item.name}</strong><small>{item.category || '—'}</small></div></div><span>{item.destination?.name || 'Unknown destination'}</span><strong>{item.price !== null && item.price !== undefined ? `₹${Number(item.price).toLocaleString('en-IN')}` : '₹—'}</strong><span>{item.duration_days || '—'} days</span><div className="package-state"><span className={`status ${item.status}`}>{item.status}</span>{item.is_featured && <small>Featured (#{item.featured_order ?? 0})</small>}{item.is_trending && <small className="package-trending-badge">Trending</small>}<small className="package-order-meta">Order #{item.sort_order ?? 0}</small></div><div className="row-actions"><Link to={`/packages/${item.slug}`} title="Preview" onClick={(event) => { event.preventDefault(); window.open(`/packages/${item.slug}`, '_blank') }}><Eye size={16} /></Link><Link to={`/admin/packages/${item.id}/edit`} title="Edit"><Settings size={16} /></Link><button type="button" className="row-delete-button" onClick={() => remove(item)} title={deletingId === item.id ? 'Deleting...' : 'Delete'} aria-label={deletingId === item.id ? `Deleting ${item.name}` : `Delete ${item.name}`} disabled={deletingId === item.id || archivingId === item.id}>{deletingId === item.id ? <span className="row-delete-loading">Deleting...</span> : <Trash2 size={15} />}</button>{item.status !== 'archived' && <button type="button" onClick={() => archive(item)} title="Archive" disabled={archivingId === item.id || deletingId === item.id}><Archive size={16} /></button>}</div></article>)}</div>
               : <div className="empty-state"><Package size={30} /><h3>{packages.length ? 'No packages found' : 'No packages yet'}</h3><p>{packages.length ? 'Try changing filters or add a package.' : 'Packages saved to Supabase will appear here.'}</p></div>}
       </section>
     </>

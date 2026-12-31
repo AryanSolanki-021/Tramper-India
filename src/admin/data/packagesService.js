@@ -290,6 +290,15 @@ export async function setPackageStatus(id, status, expectedUpdatedAt) {
   return data.package
 }
 
+export async function deletePackage(id) {
+  const { error } = await supabase
+    .from('packages')
+    .delete()
+    .eq('id', id)
+
+  if (error) throw error
+}
+
 export function packageErrorMessage(error) {
   if (error?.code === '23505' && /departure dates/i.test(error.message || '')) {
     return 'Departure dates must be unique within a package.'
