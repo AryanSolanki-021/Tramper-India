@@ -15,6 +15,7 @@ import {
   MessageCircle,
   Minus,
   Menu,
+  Moon,
   Pause,
   Phone,
   Play,
@@ -23,6 +24,7 @@ import {
   ShieldCheck,
   Sparkles,
   Star,
+  Sun,
   X,
 } from 'lucide-react'
 import gsap from 'gsap'
@@ -87,6 +89,47 @@ gsap.registerPlugin(ScrollTrigger)
 
 const AdminApp = lazy(() => import('./admin/AdminApp'))
 const currentYear = new Date().getFullYear()
+const THEME_STORAGE_KEY = 'tramper-theme'
+
+function getInitialTheme() {
+  if (typeof document !== 'undefined') {
+    const current = document.documentElement.getAttribute('data-theme')
+    if (current === 'dark' || current === 'light') return current
+  }
+  try {
+    const stored = window.localStorage.getItem(THEME_STORAGE_KEY)
+    if (stored === 'dark' || stored === 'light') return stored
+  } catch {
+    // Ignore storage access errors.
+  }
+  if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+    return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+  }
+  return 'light'
+}
+
+function useTheme() {
+  const [theme, setTheme] = useState(getInitialTheme)
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme)
+  }, [theme])
+
+  function toggleTheme() {
+    setTheme((current) => {
+      const next = current === 'dark' ? 'light' : 'dark'
+      document.documentElement.setAttribute('data-theme', next)
+      try {
+        window.localStorage.setItem(THEME_STORAGE_KEY, next)
+      } catch {
+        // Ignore storage access errors.
+      }
+      return next
+    })
+  }
+
+  return { theme, toggleTheme }
+}
 
 // Update these values to match your live Google Business Profile / Featurable summary.
 const HERO_REVIEWS_SUMMARY = {
@@ -116,6 +159,7 @@ function NavbarLogo() {
 
 function Header() {
   const { settings } = usePublicCompanySettings()
+  const { theme, toggleTheme } = useTheme()
   const [menuOpen, setMenuOpen] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
   const [query, setQuery] = useState('')
@@ -237,6 +281,16 @@ function Header() {
               </div>
             )}
           </div>
+          <button
+            className="icon-button theme-toggle"
+            type="button"
+            onClick={toggleTheme}
+            aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+            aria-pressed={theme === 'dark'}
+            title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+          >
+            {theme === 'dark' ? <Sun size={18} aria-hidden="true" /> : <Moon size={18} aria-hidden="true" />}
+          </button>
           <button
             ref={searchButtonRef}
             className="icon-button mobile-search"
@@ -462,14 +516,23 @@ function Hero() {
 
 function PackageCard({ item }) {
   const image = packageImageSource(item)
+  const packagePath = `/packages/${item.slug}`
   return (
     <article className="package-card">
-      <div className={image ? 'card-image' : 'card-image card-image-empty'}>{image ? <img src={optimizeCloudinaryUrl(image, 800)} alt={`${item.name} in ${item.destination}`} width="800" height="600" loading="lazy" decoding="async" /> : <Compass size={30} aria-hidden="true" />}{item.category && <span>{item.category}</span>}{item.departureType === 'fixed' && <span className="fixed-departure-badge">Fixed Departure</span>}</div>
+      <Link
+        className={image ? 'card-image' : 'card-image card-image-empty'}
+        to={packagePath}
+        aria-label={`View ${item.name} details`}
+      >
+        {image ? <img src={optimizeCloudinaryUrl(image, 800)} alt={`${item.name} in ${item.destination}`} width="800" height="600" loading="lazy" decoding="async" /> : <Compass size={30} aria-hidden="true" />}
+        {item.category && <span>{item.category}</span>}
+        {item.departureType === 'fixed' && <span className="fixed-departure-badge">Fixed Departure</span>}
+      </Link>
       <div className="card-body">
         <div className="card-meta"><span>{item.destination}</span><span>{item.durationDays ?? '—'} days / {item.durationNights ?? '—'} nights</span></div>
         <h3>{item.name}</h3>
         {item.departureType === 'fixed' && item.nearestDepartureDate && <p className="card-next-departure"><CalendarDays size={13} aria-hidden="true" />Next: {formatDepartureDate(item.nearestDepartureDate)}</p>}
-        <div className="card-footer"><strong>From {item.startingPrice}</strong><Link to={`/packages/${item.slug}`} aria-label={`View ${item.name} details`}>View details <ArrowRight size={15} /></Link></div>
+        <div className="card-footer"><strong>From {item.startingPrice}</strong><Link to={packagePath} aria-label={`View ${item.name} details`}>View details <ArrowRight size={15} /></Link></div>
       </div>
     </article>
   )
@@ -1394,7 +1457,7 @@ function PackageDetailsPage() {
               <Link className="button" to="/contact" state={{ enquiry: enquiryState }}>Enquire now <ArrowRight size={16} /></Link>
               {item.itineraryPdfUrl && (
                 <a
-                  className="button button-outline-dark package-pdf-button"
+                  className="button package-pdf-button"
                   href={item.itineraryPdfUrl}
                   target="_blank"
                   rel="noopener noreferrer"
