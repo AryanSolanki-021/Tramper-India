@@ -19,12 +19,14 @@ import {
   Pause,
   Phone,
   Play,
+  Route as RouteIcon,
   Search,
   Share2,
   ShieldCheck,
   Sparkles,
   Star,
   Sun,
+  TrainFront,
   X,
 } from 'lucide-react'
 import gsap from 'gsap'
@@ -553,7 +555,28 @@ function PackageCard({ item }) {
       <div className="card-body">
         <div className="card-meta"><span>{destinationLabel}</span><span>{item.durationDays ?? '—'} days / {item.durationNights ?? '—'} nights</span></div>
         <h3>{item.name}</h3>
-        {item.departureType === 'fixed' && item.nearestDepartureDate && <p className="card-next-departure"><CalendarDays size={13} aria-hidden="true" />Next: {formatDepartureDate(item.nearestDepartureDate)}</p>}
+        {(item.departureType === 'fixed' && item.nearestDepartureDate || item.route || item.startingLocations) && (
+          <div className="card-trip-meta">
+            {item.departureType === 'fixed' && item.nearestDepartureDate && (
+              <p className="card-next-departure">
+                <CalendarDays size={13} aria-hidden="true" />
+                <span>Next: {formatDepartureDate(item.nearestDepartureDate)}</span>
+              </p>
+            )}
+            {item.route && (
+              <p className="card-route" title={item.route}>
+                <RouteIcon size={13} aria-hidden="true" />
+                <span>{item.route}</span>
+              </p>
+            )}
+            {item.startingLocations && (
+              <p className="card-starting-locations">
+                <TrainFront size={12} aria-hidden="true" />
+                <span>{item.startingLocations}</span>
+              </p>
+            )}
+          </div>
+        )}
         <div className="card-footer"><strong>From {item.startingPrice}</strong><Link to={packagePath} aria-label={`View ${item.name} details`}>View details <ArrowRight size={15} /></Link></div>
       </div>
     </article>
@@ -1483,6 +1506,8 @@ function PackageDetailsPage() {
                 )}
                 {item.category && <li><Compass size={16} aria-hidden="true" /><span><strong>Category</strong>{item.category}</span></li>}
                 {(item.durationDays || item.durationNights !== null) && <li><CalendarDays size={16} aria-hidden="true" /><span><strong>Duration</strong>{durationLabel}</span></li>}
+                {item.route && <li><RouteIcon size={16} aria-hidden="true" /><span><strong>Route</strong>{item.route}</span></li>}
+                {item.startingLocations && <li><TrainFront size={16} aria-hidden="true" /><span><strong>Starting locations</strong>{item.startingLocations}</span></li>}
               </ul>
               {packageDestinations.some((dest) => dest.slug) && (
                 <div className="package-destination-pills" aria-label="Explore linked destinations">

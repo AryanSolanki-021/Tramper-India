@@ -437,7 +437,60 @@ html { scroll-behavior: smooth; }
 }
 
 .card-image .fixed-departure-badge { left: auto; right: 14px; background: var(--badge-fixed-bg); color: var(--badge-fixed-text); letter-spacing: .04em; }
-.card-next-departure { display: flex; align-items: center; gap: 6px; min-height: 18px; margin: -4px 0 12px; color: var(--muted); font-size: 11px; }
+.card-next-departure { display: flex; align-items: center; gap: 6px; min-height: 18px; margin: 0; color: var(--muted); font-size: 11px; }
+.card-trip-meta {
+  display: grid;
+  justify-items: start;
+  gap: 7px;
+  margin: -2px 0 14px;
+}
+.card-route {
+  display: flex;
+  width: 100%;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  color: var(--text-body);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+.card-route svg {
+  flex: 0 0 auto;
+  margin-top: 2px;
+  color: var(--orange-text);
+}
+.card-route span {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  text-overflow: ellipsis;
+}
+.card-starting-locations {
+  display: inline-flex;
+  max-width: 100%;
+  align-items: center;
+  gap: 5px;
+  margin: 0;
+  border: 1px solid rgba(242, 101, 34, 0.42);
+  border-radius: 999px;
+  padding: 3px 9px;
+  background: var(--pdf-btn-bg);
+  color: var(--pdf-btn-text);
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+.card-starting-locations svg {
+  flex: 0 0 auto;
+  color: currentColor;
+}
+.card-starting-locations span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .section.upcoming-departures-section { padding-block: clamp(32px, 4vw, 44px); }
 .upcoming-departures-section .section-heading { margin-bottom: clamp(16px, 2.2vw, 22px); }
 .upcoming-departure-grid { display: grid; gap: 8px; max-width: 1000px; margin: 0 auto; }
