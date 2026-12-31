@@ -97,7 +97,7 @@ const HERO_REVIEWS_SUMMARY = {
 function Logo() {
   return (
     <Link className="logo" to="/" aria-label="TRAMPER India home">
-      <img className="logo-image" src="/assets/tramper-logo.png" alt="TRAMPER India — Go Somewhere New" />
+      <img className="logo-image" src="/assets/tramper-logo.png" alt="TRAMPER India — Go Somewhere New" width="500" height="500" loading="lazy" decoding="async" />
     </Link>
   )
 }
@@ -109,7 +109,7 @@ function NavbarLogo() {
       to="/"
       aria-label="TRAMPER India — Go Somewhere New"
     >
-      <img className="navbar-logo-image" src={horizontalLogo} alt="TRAMPER India — Go Somewhere New" />
+      <img className="navbar-logo-image" src={horizontalLogo} alt="TRAMPER India — Go Somewhere New" width="866" height="288" decoding="async" />
     </Link>
   )
 }
@@ -399,7 +399,7 @@ function Hero() {
 
   return (
     <section className="hero" ref={heroRef}>
-      <img className="hero-poster" src={optimizeCloudinaryUrl(heroMedia.poster_secure_url || DEFAULT_HERO_IMAGE_URL)} alt="" />
+      <img className="hero-poster" src={optimizeCloudinaryUrl(heroMedia.poster_secure_url || DEFAULT_HERO_IMAGE_URL)} alt="" width="1920" height="1080" fetchPriority="high" decoding="async" />
       {hasPublishedVideo && <video
         ref={videoRef}
         className={shouldPlayVideo ? 'hero-video' : 'hero-video is-paused'}
@@ -464,7 +464,7 @@ function PackageCard({ item }) {
   const image = packageImageSource(item)
   return (
     <article className="package-card">
-      <div className={image ? 'card-image' : 'card-image card-image-empty'}>{image ? <img src={optimizeCloudinaryUrl(image, 800)} alt={`${item.name} in ${item.destination}`} loading="lazy" /> : <Compass size={30} aria-hidden="true" />}{item.category && <span>{item.category}</span>}{item.departureType === 'fixed' && <span className="fixed-departure-badge">Fixed Departure</span>}</div>
+      <div className={image ? 'card-image' : 'card-image card-image-empty'}>{image ? <img src={optimizeCloudinaryUrl(image, 800)} alt={`${item.name} in ${item.destination}`} width="800" height="600" loading="lazy" decoding="async" /> : <Compass size={30} aria-hidden="true" />}{item.category && <span>{item.category}</span>}{item.departureType === 'fixed' && <span className="fixed-departure-badge">Fixed Departure</span>}</div>
       <div className="card-body">
         <div className="card-meta"><span>{item.destination}</span><span>{item.durationDays ?? '—'} days / {item.durationNights ?? '—'} nights</span></div>
         <h3>{item.name}</h3>
@@ -604,7 +604,7 @@ function DestinationCard({ item, explore = false }) {
       className={image ? 'destination-card' : 'destination-card destination-card-empty'}
       to={`/destinations/${item.slug || destinationNameToSlug(item.name)}`}
     >
-      {image && <img src={optimizeCloudinaryUrl(image, 800)} alt={item.name} loading="lazy" />}
+      {image && <img src={optimizeCloudinaryUrl(image, 800)} alt={item.name} width="800" height="600" loading="lazy" decoding="async" />}
       <div>
         {region && <span>{region}</span>}
         <h3>{item.name}</h3>
@@ -783,7 +783,7 @@ function AboutPreview() {
     <section className="section section-cream" id="about" ref={sectionRef}>
       <div className="container about-preview">
         <div className="about-image">
-          <img src="/assets/about_section.jpg" alt="Travellers walking through a mountain landscape" loading="lazy" />
+          <img src="/assets/about_section.jpg" alt="Travellers walking through a mountain landscape" width="2304" height="1728" loading="lazy" decoding="async" />
           <span className="about-image-label">Journey beyond the ordinary</span>
         </div>
         <div className="about-copy">
@@ -847,8 +847,8 @@ function Gallery() {
         {loading ? <p className="empty-content" role="status">Loading published Gallery images…</p>
           : error ? <p className="empty-content" role="alert">Gallery images are temporarily unavailable.</p>
             : images.length ? <div className={paused ? 'moving-gallery is-paused' : 'moving-gallery'}>
-              <div className="moving-row moving-row-one">{rowOne.map((image, index) => <button type="button" key={`row-one-${image.id}-${index}`} onClick={() => setLightboxIndex(index % images.length)} aria-label={`Open ${image.alt_text}`}><img src={optimizeCloudinaryUrl(image.secure_url, 800)} alt={image.alt_text} loading="lazy" /></button>)}</div>
-              <div className="moving-row moving-row-two">{doubledRowTwo.map((image, index) => <button type="button" key={`row-two-${image.id}-${index}`} onClick={() => setLightboxIndex(images.findIndex((item) => item.id === image.id))} aria-label={`Open ${image.alt_text}`}><img src={optimizeCloudinaryUrl(image.secure_url, 800)} alt={image.alt_text} loading="lazy" /></button>)}</div>
+              <div className="moving-row moving-row-one">{rowOne.map((image, index) => <button type="button" key={`row-one-${image.id}-${index}`} onClick={() => setLightboxIndex(index % images.length)} aria-label={`Open ${image.alt_text}`}><img src={optimizeCloudinaryUrl(image.secure_url, 800)} alt={image.alt_text} width="300" height="220" loading="lazy" decoding="async" /></button>)}</div>
+              <div className="moving-row moving-row-two">{doubledRowTwo.map((image, index) => <button type="button" key={`row-two-${image.id}-${index}`} onClick={() => setLightboxIndex(images.findIndex((item) => item.id === image.id))} aria-label={`Open ${image.alt_text}`}><img src={optimizeCloudinaryUrl(image.secure_url, 800)} alt={image.alt_text} width="300" height="220" loading="lazy" decoding="async" /></button>)}</div>
             </div> : <p className="empty-content" role="status">Published Gallery images will appear here.</p>}
         <div className="section-link"><Link className="text-link" to="/gallery">Visit the gallery <ArrowRight size={17} /></Link></div>
       </div>
