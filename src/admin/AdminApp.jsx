@@ -1133,6 +1133,15 @@ function PackageForm() {
     if (!file) return
     setPdfUploadError('')
     setPdfUploadNotice('')
+    const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name || '')
+    if (!isPdf) {
+      setPdfUploadError('Please select a valid PDF file (.pdf).')
+      return
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setPdfUploadError('Itinerary PDF must be 5 MB or smaller.')
+      return
+    }
     setPdfUploading(true)
     try {
       const publicUrl = await uploadPackageItineraryPdf(file, form.slug || slugifyPackage(form.name) || 'package')
@@ -1209,8 +1218,8 @@ function PackageForm() {
           {activeTab === 4 && <div className="form-section"><div className="form-section-heading"><span>05</span><div><h2>Additional details</h2><p>Clarify inclusions, exclusions and terms.</p></div></div><div className="detail-lists">{[['inclusions','Inclusions'],['exclusions','Exclusions'],['notes','Important travel notes']].map(([field, label]) => <section key={field}><h3>{label}</h3>{form[field].map((item, index) => <div className="list-editor" key={index}><input value={item} onChange={(event) => setList(field, index, event.target.value)} /><button type="button" onClick={() => removeList(field, index)}><Trash2 size={15} /></button></div>)}<button type="button" className="add-inline" onClick={() => addList(field)}><Plus size={14} />Add item</button></section>)}</div><Field label="Pricing terms" className="pricing-field"><textarea rows="5" value={form.pricing_terms || ''} onChange={(event) => setValue('pricing_terms', event.target.value)} /></Field><Field label="Hotel options" className="pricing-field"><textarea rows="4" value={form.hotel_options || ''} onChange={(event) => setValue('hotel_options', event.target.value)} placeholder="One hotel per line (e.g. Taj Fort Aguada, Goa). Optional custom link: Name | https://..." /></Field>
           <div className="admin-field pricing-field itinerary-pdf-field">
             <span>Itinerary PDF</span>
-            <input type="file" accept="application/pdf,.pdf" disabled={pdfUploading || saving} onChange={chooseItineraryPdf} />
-            {pdfUploading && <small className="image-upload-note" role="status">Uploading itinerary PDF…</small>}
+            <input type="file" accept=".pdf,application/pdf" disabled={pdfUploading || saving} onChange={chooseItineraryPdf} />
+            <small className="image-upload-note">{pdfUploading ? 'Uploading itinerary PDF…' : 'Upload a PDF file up to 5 MB.'}</small>
             {pdfUploadError && <small className="field-error" role="alert">{pdfUploadError}</small>}
             {pdfUploadNotice && <small className="image-upload-note" role="status">{pdfUploadNotice}</small>}
             {form.itinerary_pdf_url && (
