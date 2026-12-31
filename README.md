@@ -1,258 +1,324 @@
-# TRAMPER India
+<div align="center">
 
-TRAMPER India is a React website for discovering travel packages and destinations, viewing travel photography, and managing published site content. The repository contains the Vite frontend, an authenticated admin area, Supabase data services and SQL migrations, and Supabase Edge Functions that integrate with Cloudinary.
+<a href="https://tramperindia.com/" target="_blank">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/tramper-logo-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/images/tramper-logo-light.png" />
+    <img src="docs/images/tramper-logo-light.png" alt="TRAMPER India — Go Somewhere New" width="320" />
+  </picture>
+</a>
 
-> **Protect credentials:** this guide intentionally documents configuration variable names, not their values. Never commit `.env.local`, Supabase service-role keys, Cloudinary API secrets, access tokens, or other credentials. Use the deployment platform's secret manager for server-side values.
+<h3><em>Go somewhere new.</em></h3>
 
-## Contents
+<p>
+  Curated journeys, scheduled group departures, and thoughtfully planned travel experiences across India.
+</p>
 
-- [Features](#features)
-- [UI and routes](#ui-and-routes)
-- [Technology](#technology)
-- [Run locally](#run-locally)
-- [Environment configuration](#environment-configuration)
-- [Project structure](#project-structure)
-- [Supabase and media setup](#supabase-and-media-setup)
-- [Tests and quality checks](#tests-and-quality-checks)
-- [Security notes](#security-notes)
+<p>
+  <a href="https://tramperindia.com/">
+    <img src="https://img.shields.io/badge/Official_Website-tramperindia.com-f26522?style=for-the-badge&logo=googlechrome&logoColor=white" alt="Visit tramperindia.com" />
+  </a>
+  <a href="https://tramperindia.com/#reviews">
+    <img src="https://img.shields.io/badge/Google_Reviews-4.9_%E2%98%85_(729)-171717?style=for-the-badge" alt="Rated 4.9 out of 5 from 729 Google reviews" />
+  </a>
+  <a href="https://www.instagram.com/tramper.india/">
+    <img src="https://img.shields.io/badge/Instagram-@tramper.india-f26522?style=for-the-badge&logo=instagram&logoColor=white" alt="Follow @tramper.india on Instagram" />
+  </a>
+</p>
 
-## Features
+<p>
+  <a href="#about-tramper-india">About</a> &nbsp;·&nbsp;
+  <a href="#what-we-offer">What We Offer</a> &nbsp;·&nbsp;
+  <a href="#explore-destinations">Destinations</a> &nbsp;·&nbsp;
+  <a href="#website-preview">Website Preview</a> &nbsp;·&nbsp;
+  <a href="#why-choose-tramper-india">Why Tramper</a> &nbsp;·&nbsp;
+  <a href="#explore-our-website">Explore Links</a>
+</p>
 
-- Responsive public travel site with shared navigation, search, footer, and reusable cards.
-- Published package and destination listings, detail pages, and package search.
-- Package detail pages with pricing terms, travel notes, itinerary, inclusions, and exclusions.
-- Seven-field customer enquiry form with frontend/server validation, verified package prefill, Turnstile verification, idempotent Supabase storage, and review-only source for a separate Zoho sync worker.
-- Gallery with published image content and a keyboard-operable lightbox.
-- Company contact details, social links, and homepage hero settings loaded from Supabase, with local content and media fallbacks where implemented.
-- Admin sign-in and administrator-membership checks.
-- Admin tools for packages and itineraries, destinations, Gallery images, homepage hero media, and company settings.
-- Cloudinary image and video upload flows with server-side signing and verification.
-- Gallery image removal with protected, retryable Cloudinary cleanup support in the Edge Function and SQL migration sources.
-- Supabase row-level security (RLS) policies and database functions defined by the migration files.
+<br />
 
-## UI and routes
+<a href="https://tramperindia.com/">
+  <img src="docs/images/homepage.png" alt="TRAMPER India Homepage" width="100%" />
+</a>
 
-### Public site
+</div>
 
-| Route | Page |
-| --- | --- |
-| `/` | Homepage: hero, featured packages, benefits, destinations, about preview, Gallery, testimonials, enquiry links, and footer |
-| `/packages` | Published package catalogue and search results |
-| `/packages/:slug` | Package details, itinerary, images, pricing terms, travel notes, inclusions, and exclusions |
-| `/destinations` | Published destination catalogue |
-| `/destinations/:slug` | Destination details and associated published packages |
-| `/about` | Legacy URL; redirects to the About section on the Home page |
-| `/gallery` | Published Gallery and image lightbox |
-| `/contact` | Customer enquiry form and company contact details |
-| `/privacy` | Privacy-policy placeholder; provide approved policy text before launch |
-| `/terms` | Terms-and-conditions placeholder; provide approved terms before launch |
+---
 
-Unknown routes show the site's not-found page. The shared header includes responsive navigation and travel search; the footer and contact links use the company settings where available.
+## About Tramper India
 
-### Customer enquiry (Phase 3)
+**TRAMPER India** brings destinations, curated travel packages, and transparent trip details together in one place—helping travellers explore India with clarity and confidence.
 
-The form submits to `POST /functions/v1/submit-customer-enquiry`. The request uses an `Idempotency-Key` UUID header and carries these fields:
+From high-altitude Himalayan expeditions through Spiti Valley and Zanskar to serene houseboats in Kashmir, misty hill circuits in Himachal and Uttarakhand, coastal escapes in Goa, and southern journeys across Kerala and Tamil Nadu, every trip is built around real routes, clear inclusions, and memorable moments on the road.
 
-```json
-{
-  "fullName": "Alex Example",
-  "mobileNumber": "+919876543210",
-  "email": null,
-  "interestedPackage": "Himalayan Escape",
-  "expectedTravelDate": "2027-01-15",
-  "numberOfTravellers": 2,
-  "message": null,
-  "packageIdentity": {
-    "id": "resolved-package-id",
-    "slug": "himalayan-escape"
-  },
-  "source": "package_detail",
-  "turnstileToken": "one-time-verification-token"
-}
-```
+Whether you are joining a scheduled group departure or planning a tailored journey around your own dates, Tramper India keeps everything easy to discover, compare, and enquire about before you pack your bags.
 
-Optional values are `null` when omitted; `packageIdentity` is also `null` for a general enquiry. The function accepts only the known `source` values (`header`, `home_enquiry`, `package_detail`, or `contact_page`); it derives `source_page` from the same-origin `Referer`. Source values are attribution only, never authorization. Package identity is populated only after resolving the selected slug through the published-package service and is reverified against a published package server-side. The database migration and function source are review-only: they have not been applied or deployed. The Phase 4 Zoho worker is also source-only; no Zoho sync, schedule, or production processing has been activated. The Privacy Policy is required before public launch.
+---
 
-### Admin
+## Our Vision & Mission
 
-The admin area lives under `/admin` and requires an authenticated user with administrator membership. Its routes are:
+| Vision | Mission |
+| :--- | :--- |
+| To inspire people to step off familiar routes and experience India's landscapes, culture, and heritage with curiosity and ease. | To bring handpicked destinations, clear day-by-day itineraries, transparent pricing terms, and attentive travel assistance together—so planning a journey feels as rewarding as taking it. |
 
-| Route | Admin page |
-| --- | --- |
-| `/admin/login` | Administrator sign-in |
-| `/admin/dashboard` | Admin overview |
-| `/admin/packages` | Manage packages |
-| `/admin/packages/new` | Create a package |
-| `/admin/packages/:id/edit` | Edit a package |
-| `/admin/destinations` | Manage destinations |
-| `/admin/media` | Manage Gallery images and publication status |
-| `/admin/settings` | Company profile and homepage hero media |
+---
 
-Admin data access is implemented in the `src/admin` and `src/services` modules and is subject to Supabase authorization and RLS. Hiding an admin link in the UI is not an authorization control.
+## What We Offer
 
-The package details page and Admin Panel use the existing production schema. Preferred departure dates are postponed; there is no public departure calendar, admin date editor, date query, or date prefill in the active application. The optional Expected Travel Date field remains available on the enquiry form.
+| Service | Overview |
+| :--- | :--- |
+| **Fixed Departure Group Trips** | Scheduled Sunday departures across 2027 covering Spiti Valley, Kashmir with Vaishno Devi, Uttarakhand, Zanskar, and Himachal with Amritsar—with train travel, stays, breakfast, and dinner included as listed on each package. |
+| **Destination Discovery** | Region-wise travel guides across India's mountains, coastlines, heritage towns, and backwaters to help travellers choose where to go next. |
+| **Day-by-Day Itineraries** | Structured daily plans outlining routes, highlights, overnight stops, travel notes, hotel options, inclusions, and exclusions right on each journey page. |
+| **Personalised Trip Planning** | Flexible customization options on request—including preferred travel dates, private group departures, extra nights, or upgraded stays and vehicles. |
+| **Downloadable Trip Brochures** | Printable PDF itineraries available directly on package pages so travellers can review and share trip plans offline. |
+| **Direct Travel Enquiries** | A straightforward enquiry flow that links directly to the chosen package or departure batch so our team can assist promptly. |
 
-## Technology
+---
 
-- React 19 and React Router
-- Vite 8
-- Supabase JavaScript client, Supabase Postgres/RLS, and Deno Edge Functions
-- Cloudinary for hosted image and video assets
-- GSAP and ScrollTrigger for motion
-- Swiper for carousels
-- Lucide React for icons
-- Vitest for tests and Oxlint for linting
+## Explore Destinations
 
-## Run locally
+Discover the real destinations featured on [tramperindia.com/destinations](https://tramperindia.com/destinations).
 
-Install dependencies and start the development server:
+<table>
+  <tr>
+    <td width="33%" align="center" valign="top">
+      <a href="https://tramperindia.com/destinations/kashmir">
+        <img src="docs/images/dest-kashmir.jpg" alt="Kashmir — Dal Lake and snow-capped mountains" width="100%" />
+      </a>
+      <br />
+      <strong><a href="https://tramperindia.com/destinations/kashmir">Kashmir</a></strong>
+      <br />
+      <sub>Snow-capped peaks, serene Dal Lake, lush valleys, and iconic stops across Srinagar, Gulmarg, Sonamarg, and Pahalgam.</sub>
+    </td>
+    <td width="33%" align="center" valign="top">
+      <a href="https://tramperindia.com/destinations/spiti-valley">
+        <img src="docs/images/dest-spiti-valley.jpg" alt="Spiti Valley — Key Monastery and Himalayan peaks" width="100%" />
+      </a>
+      <br />
+      <strong><a href="https://tramperindia.com/destinations/spiti-valley">Spiti Valley</a></strong>
+      <br />
+      <sub>High mountain passes, ancient monasteries, remote Himalayan villages, and alpine lakes across Shimla, Chitkul, Tabo, Kaza, and Chandratal.</sub>
+    </td>
+    <td width="33%" align="center" valign="top">
+      <a href="https://tramperindia.com/destinations/himachal-and-north-india">
+        <img src="docs/images/dest-himachal.jpg" alt="Himachal and North India — Mountain valleys" width="100%" />
+      </a>
+      <br />
+      <strong><a href="https://tramperindia.com/destinations/himachal-and-north-india">Himachal &amp; North India</a></strong>
+      <br />
+      <sub>Scenic hill stations, cedar forests, and heritage sights across Shimla, Manali, Kasol, Dharamshala, Dalhousie, and Amritsar.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="33%" align="center" valign="top">
+      <a href="https://tramperindia.com/destinations/uttarakhand">
+        <img src="docs/images/dest-uttarakhand.jpg" alt="Uttarakhand — Lake surrounded by Himalayan hills" width="100%" />
+      </a>
+      <br />
+      <strong><a href="https://tramperindia.com/destinations/uttarakhand">Uttarakhand</a></strong>
+      <br />
+      <sub>Mountain lakes, river valleys, hill towns, and sacred journeys including the Char Dham Yatra.</sub>
+    </td>
+    <td width="33%" align="center" valign="top">
+      <a href="https://tramperindia.com/destinations/kerala-tamil-nadu">
+        <img src="docs/images/dest-kerala-tamil-nadu.jpg" alt="Kerala and Tamil Nadu — Backwaters houseboat" width="100%" />
+      </a>
+      <br />
+      <strong><a href="https://tramperindia.com/destinations/kerala-tamil-nadu">Kerala &amp; Tamil Nadu</a></strong>
+      <br />
+      <sub>Misty tea hills, calm backwaters, golden beaches, and ancient temple towns across Munnar, Alleppey, Kovalam, Madurai, Rameswaram, and Kanyakumari.</sub>
+    </td>
+    <td width="33%" align="center" valign="top">
+      <a href="https://tramperindia.com/destinations/goa">
+        <img src="docs/images/dest-goa.jpg" alt="Goa — Palm-lined beach coastline" width="100%" />
+      </a>
+      <br />
+      <strong><a href="https://tramperindia.com/destinations/goa">Goa</a></strong>
+      <br />
+      <sub>Sun-drenched coastlines, laid-back beaches, and coastal getaways curated for a slower pace.</sub>
+    </td>
+  </tr>
+</table>
 
-```bash
-npm install
-npm run dev
-```
+### Featured Fixed Departures — 2027
 
-Vite prints the local URL in the terminal. Configure the required public environment variables first; see [Environment configuration](#environment-configuration).
+Browse scheduled group journeys departing on fixed Sundays in 2027 at [tramperindia.com/destinations/fixed-departures-2027](https://tramperindia.com/destinations/fixed-departures-2027).
 
-Create a production build and serve it locally:
+| Journey | Category | Duration | Starting From |
+| :--- | :--- | :---: | :---: |
+| [Spiti Valley Spring 2027: Kinnaur, Kaza and Kalpa](https://tramperindia.com/packages/spiti-valley-spring-2027-kinnaur-kaza-and-kalpa) | Adventure / Nature | 9 days / 8 nights | ₹20,999 |
+| [Spiti Grand Circuit 2027: Kinnaur, Kaza and Chandratal](https://tramperindia.com/packages/spiti-grand-circuit-2027-kinnaur-kaza-and-chandratal) | Adventure / Nature | 10 days / 9 nights | ₹21,999 |
+| [Himachal & Amritsar 2027: Shimla, Manali and the Golden Temple](https://tramperindia.com/packages/himachal-amritsar-2027-shimla-manali-and-the-golden-temple) | Mountains | 10 days / 9 nights | ₹20,999 |
+| [Zanskar Extreme Expedition 2027](https://tramperindia.com/packages/zanskar-extreme-expedition-2027) | Adventure / Nature | 9 days / 8 nights | ₹21,999 |
+| [Kashmir with Vaishno Devi 2027](https://tramperindia.com/packages/kashmir-with-vaishno-devi-2027) | Mountains | 10 days / 9 nights | ₹21,999 |
+| [Uttarakhand Hills & Ganga Circuit 2027: Nainital to Mussoorie](https://tramperindia.com/packages/uttarakhand-hills-ganga-circuit-2027-nainital-to-mussoorie) | Mountains | 9 days / 8 nights | ₹20,999 |
 
-```bash
-npm run build
-npm run preview
-```
+---
 
-## Environment configuration
+## Platform Highlights
 
-The browser app reads these Vite variables:
+The website is designed around making travel research simple, visual, and transparent for every visitor:
 
-| Variable | Purpose | Exposure |
-| --- | --- | --- |
-| `VITE_SUPABASE_URL` | Supabase project URL used by the browser client | Public project configuration |
-| `VITE_SUPABASE_PUBLISHABLE_KEY` | Supabase publishable/anon key used by the browser client | Public key; authorization must be enforced by RLS and server checks |
-| `VITE_TURNSTILE_SITE_KEY` | Cloudflare Turnstile site key for the public form widget | Public site key; not a secret |
-| `VITE_ENQUIRY_BUSINESS_TIME_ZONE` | Optional IANA timezone for client date validation; defaults to `Asia/Kolkata` | Public configuration; match `ENQUIRY_BUSINESS_TIME_ZONE` |
+- **Quick Journey Search** — Search destinations and packages right from the navigation bar with instant matching suggestions.
+- **Interactive Departure Calendar** — Explore upcoming fixed-departure dates by month, highlight full trip spans, view batch pricing, and jump straight into an enquiry for the selected date.
+- **Sticky Day-by-Day Itineraries** — Read daily travel plans alongside live departure dates without losing your place while scrolling.
+- **Downloadable Itinerary PDFs** — Save complete journey details directly from supported package pages for offline reading and group planning.
+- **Transparent Pricing & Terms** — See starting prices, duration, price basis, room-sharing details, upgrade options, inclusions, exclusions, and hotel options up front.
+- **Community Gallery** — Browse moments from journeys across India in a full-screen image viewer.
+- **Verified Traveller Reviews** — Explore feedback from real travellers right on the homepage (**4.9 ★** across **729 Google reviews**).
+- **Responsive Experience** — Designed for smooth browsing on phones, tablets, and desktop screens, including light and dark viewing comfort.
 
-Create a local `.env.local` file with values from your own Supabase project. Do not copy real values into this README or commit them. The repository ignore rules exclude local environment files.
+---
 
-The Edge Functions also require server-side settings, depending on the function:
+## Website Preview
 
-- Shared Supabase configuration: `SUPABASE_URL` and `SUPABASE_ANON_KEY` or `SUPABASE_PUBLISHABLE_KEY`.
-- Cloudinary credentials: `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, and `CLOUDINARY_API_SECRET`.
-- Gallery signing preset: `CLOUDINARY_GALLERY_IMAGE_UPLOAD_PRESET`.
-- Hero video signing preset: `CLOUDINARY_HERO_VIDEO_UPLOAD_PRESET`.
-- Gallery deletion: `SUPABASE_SERVICE_ROLE_KEY` for narrowly scoped server-side cleanup RPCs.
-- Customer enquiry submission: `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `ENQUIRY_ALLOWED_ORIGINS`, `TURNSTILE_SECRET_KEY`, `RATE_LIMIT_HMAC_SECRET`, and `IDEMPOTENCY_HMAC_SECRET`.
-- Customer enquiry calendar: optional `ENQUIRY_BUSINESS_TIME_ZONE` (defaults to `Asia/Kolkata`; not a secret).
-- Zoho sync worker: `ZOHO_CLIENT_ID`, `ZOHO_CLIENT_SECRET`, `ZOHO_REFRESH_TOKEN`, `ZOHO_API_DOMAIN`, `ZOHO_SYNC_INVOCATION_SECRET`, `ZOHO_LEADS_LAYOUT_ID`, and a synthetic-only `ZOHO_SYNC_ALLOWED_ENQUIRY_IDS`; required OAuth scopes, standard-field mapping and reconciliation steps are documented in the [Zoho sync setup notes](./supabase/functions/sync-customer-enquiries-to-zoho/README.md).
+A closer look at the live experience on [tramperindia.com](https://tramperindia.com/).
 
-`ENQUIRY_ALLOWED_ORIGINS` is a comma-separated list of exact origins (scheme and host, with port for local development); wildcards are not supported. Use Cloudflare Turnstile's test keys and synthetic customer details in a separate development Supabase project. `VITE_TURNSTILE_SITE_KEY` is a public widget key; `TURNSTILE_SECRET_KEY`, `RATE_LIMIT_HMAC_SECRET`, `IDEMPOTENCY_HMAC_SECRET`, and `SUPABASE_SERVICE_ROLE_KEY` must remain Supabase Edge Function secrets. The public function is configured with `verify_jwt = false` in `supabase/config.toml` so anonymous browser visitors can call it; the function itself enforces origin allowlisting, Turnstile, rate limiting, strict validation, and server-side storage. Supabase's hosted Edge Function Turnstile example uses the first `x-forwarded-for` address as visitor IP; the endpoint must remain behind the hosted gateway and its header-sanitization behavior must be confirmed in staging.
+### Tour Packages & Destinations
 
-The proposed customer-enquiry retention target is 24 months from submission, subject to privacy/legal approval and applicable holds. No customer enquiry is automatically deleted; an authorized operator must review and manually delete or irreversibly anonymize expired records. Expired rate-limit counters are separate operational data and may be removed by a database operator in bounded batches using `supabase/maintenance/customer_enquiry_rate_limit_cleanup.sql`; this cleanup is not part of request handling and is not scheduled by the migration.
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <a href="https://tramperindia.com/packages">
+        <img src="docs/images/packages.png" alt="Tour Packages Catalogue" width="100%" />
+      </a>
+      <br />
+      <sub><strong>Tour Packages</strong> — Browse curated and fixed-departure journeys</sub>
+    </td>
+    <td width="50%" align="center">
+      <a href="https://tramperindia.com/destinations">
+        <img src="docs/images/destinations.png" alt="Destinations Collection" width="100%" />
+      </a>
+      <br />
+      <sub><strong>Destinations</strong> — Explore curated regions across India</sub>
+    </td>
+  </tr>
+</table>
 
-Configure these values as Supabase Edge Function secrets. Do not use the Cloudinary API secret or Supabase service-role key in `VITE_*` variables, React code, browser requests, or source control. The `VITE_` prefix makes a value available to client-side code.
+### Package Details & Interactive Departure Calendar
 
-## Project structure
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <a href="https://tramperindia.com/packages/spiti-valley-spring-2027-kinnaur-kaza-and-kalpa">
+        <img src="docs/images/package-detail.png" alt="Package Detail Page" width="100%" />
+      </a>
+      <br />
+      <sub><strong>Package Details</strong> — Pricing, trip overview &amp; PDF brochure</sub>
+    </td>
+    <td width="50%" align="center">
+      <a href="https://tramperindia.com/packages/spiti-valley-spring-2027-kinnaur-kaza-and-kalpa">
+        <img src="docs/images/itinerary-calendar.png" alt="Itinerary and Interactive Departure Calendar" width="100%" />
+      </a>
+      <br />
+      <sub><strong>Planning Experience</strong> — Side-by-side itinerary &amp; departure calendar</sub>
+    </td>
+  </tr>
+</table>
 
-```text
-.
-|-- public/                         Static assets served as-is
-|   `-- assets/                     Public brand assets
-|-- src/
-|   |-- App.jsx                     Public routes and page composition
-|   |-- App.css                     Public UI styles
-|   |-- index.css                   Global styles
-|   |-- admin/                      Admin app, authentication, and data services
-|   |-- assets/                     Bundled images and logos
-|   |-- contexts/                   Shared React contexts
-|   |-- data/                       Local fallback and display data
-|   |-- hooks/                      Public data hooks
-|   |-- lib/supabase.js             Browser Supabase client
-|   |-- providers/                  Public settings provider
-|   `-- services/                   Public data, settings, enquiry, and hero-media services
-|-- supabase/
-|   |-- functions/                  Deno Edge Functions and shared helpers
-|   `-- migrations/                 SQL schema, RLS, and database function changes
-|-- index.html                      Vite HTML entry point
-|-- package.json                    Scripts and dependencies
-`-- vite.config.js                  Vite configuration
-```
+### Destination Spotlight & Brand Story
 
-### Useful source files
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <a href="https://tramperindia.com/destinations/kashmir">
+        <img src="docs/images/destination-kashmir.png" alt="Kashmir Destination Detail Page" width="100%" />
+      </a>
+      <br />
+      <sub><strong>Destination Details</strong> — Rich visual introductions for each region</sub>
+    </td>
+    <td width="50%" align="center">
+      <a href="https://tramperindia.com/#about">
+        <img src="docs/images/about.png" alt="About Tramper India" width="100%" />
+      </a>
+      <br />
+      <sub><strong>About Tramper India</strong> — More than just travel</sub>
+    </td>
+  </tr>
+</table>
 
-- `src/App.jsx`: router, shared public layout, and public page components.
-- `src/admin/AdminApp.jsx`: admin routes, authentication gates, and admin screens.
-- `src/data/`: local company, package, destination, Gallery, and testimonial data.
-- `src/services/publicTravelService.js`: published packages, destinations, and search.
-- `src/services/companySettingsService.js`: public and admin company settings.
-- `src/services/enquiryService.js`: client validation and invocation of the customer-enquiry Edge Function.
-- `src/services/heroMediaService.js`: hero media reads, uploads, verification, and publishing.
-- `src/admin/data/`: admin package, destination, Gallery, and package-image operations.
-- `src/lib/supabase.js`: browser Supabase client initialization.
-- `supabase/functions/_shared/`: shared Supabase authorization and Cloudinary helpers.
+### Traveller Gallery & Mobile Experience
 
-## Supabase and media setup
+<table>
+  <tr>
+    <td width="68%" align="center" valign="top">
+      <a href="https://tramperindia.com/gallery">
+        <img src="docs/images/gallery.png" alt="Tramper India Travel Gallery" width="100%" />
+      </a>
+      <br />
+      <sub><strong>Field Notes Gallery</strong> — Moments from journeys across India</sub>
+    </td>
+    <td width="32%" align="center" valign="top">
+      <a href="https://tramperindia.com/">
+        <img src="docs/images/mobile-home.png" alt="Tramper India Mobile Responsive Homepage" width="210" />
+      </a>
+      <br />
+      <sub><strong>Mobile View</strong> — Smooth planning on the go</sub>
+    </td>
+  </tr>
+</table>
 
-The frontend expects a configured Supabase project for published travel data, company settings, Gallery content, and admin operations. Database migrations in `supabase/migrations/` define schema changes, policies, and RPCs. Review the existing project's migration history and each migration before applying it; do not assume files in this repository have already been applied to a particular Supabase project.
+---
 
-Migration files currently included:
+## Why Choose Tramper India
 
-- `20261208235726_package_management.sql` - package management and package save operations.
-- `20261209005820_package_images.sql` - package image records and save operations.
-- `20261209140500_site_hero_media.sql` - homepage hero-media configuration and upload rate limiting.
-- `20261209223000_hero_video_rate_limit_operations.sql` - separate hero video operation limits.
-- `20261210000500_site_settings.sql` - company/site settings.
-- `20261210010000_gallery_management.sql` - Gallery records, policies, and upload rate limits.
-- `20261210020000_gallery_safe_deletion.sql` - guarded Gallery cleanup jobs, reference checks, and retry operations.
-- `20261210030000_customer_enquiries.sql` - private rate-limit storage, RLS-protected enquiries, admin read policy, and server-only rate-limit RPC.
-- `20261211010000_zoho_crm_sync.sql` - pending server-only Zoho worker leases, durable create-state transitions, retry scheduling, and operator-only reconciliation RPC.
-- `20261212010000_package_departures_and_optimistic_saves.sql` - postponed departure-date and optimistic-save work, retained as inactive source only; it has not been applied.
+| Strength | What It Means for Travellers |
+| :--- | :--- |
+| **Handpicked Destinations** | Thoughtful routes that lead beyond the obvious—curated for scenery, culture, and genuine adventure. |
+| **Personalised Itineraries** | Journeys shaped around the way you want to travel, whether joining a fixed group or customizing your own plan. |
+| **Travel Assistance** | A considered helping hand before and during the trip, whenever you need guidance. |
+| **Memorable Experiences** | Attention to the little details—stays, scenic stops, meals, and pacing—that stay with you long after returning home. |
 
-The migration files are source, not a deployment mechanism. Apply them only through the approved workflow for the target project and in the required order. In particular, review the safe Gallery deletion migration against the live schema before deploying the matching deletion function. Hero video support also requires its reviewed migration, configured secrets, and explicitly deployed Edge Functions.
+---
 
-The postponed package-departures migration is not required by the current UI-only build. Do not apply it as part of this release; it remains a separate future-development artifact and requires a new compatibility review before use.
+## Explore Our Website
 
-### Edge Functions
+<div align="center">
 
-Function source currently included:
+<a href="https://tramperindia.com/">
+  <img src="https://img.shields.io/badge/Home-tramperindia.com-f26522?style=for-the-badge" alt="Home" />
+</a>
+<a href="https://tramperindia.com/packages">
+  <img src="https://img.shields.io/badge/Tour_Packages-Explore_Now-171717?style=for-the-badge" alt="Tour Packages" />
+</a>
+<a href="https://tramperindia.com/destinations">
+  <img src="https://img.shields.io/badge/Destinations-Discover_India-171717?style=for-the-badge" alt="Destinations" />
+</a>
+<a href="https://tramperindia.com/gallery">
+  <img src="https://img.shields.io/badge/Gallery-Field_Notes-171717?style=for-the-badge" alt="Gallery" />
+</a>
+<a href="https://tramperindia.com/contact">
+  <img src="https://img.shields.io/badge/Contact_Us-Plan_Your_Trip-f26522?style=for-the-badge" alt="Contact Us" />
+</a>
+<a href="https://www.instagram.com/tramper.india/">
+  <img src="https://img.shields.io/badge/Instagram-@tramper.india-171717?style=for-the-badge&logo=instagram&logoColor=white" alt="Instagram" />
+</a>
 
-- `cloudinary-sign-gallery-image` - signs and verifies Gallery image uploads.
-- `cloudinary-delete-gallery-image` - admin-only Gallery association removal and guarded Cloudinary cleanup.
-- `cloudinary-sign-video` - signs and verifies homepage hero video uploads.
-- `cloudinary-delete-hero-video` - guarded cleanup for replaced hero videos.
-- `submit-customer-enquiry` - public, Turnstile-protected enquiry validation, rate limiting, idempotency, and durable Supabase storage.
-- `sync-customer-enquiries-to-zoho` - server-only Zoho Leads sync worker; requires the reviewed migration, demo-account metadata, server secrets, and explicit synthetic enquiry IDs.
+</div>
 
-The media functions use authenticated admin checks and server-side Cloudinary credentials. Review the [Gallery signing notes](./supabase/functions/cloudinary-sign-gallery-image/README.md), [hero video deployment notes](./supabase/functions/cloudinary-sign-video/README.md), [customer enquiry setup notes](./supabase/functions/submit-customer-enquiry/README.md), and [Zoho sync setup notes](./supabase/functions/sync-customer-enquiries-to-zoho/README.md) for restrictions and required configuration. Do not deploy functions or apply SQL migrations to production without reviewing their source and validating the target project's schema and configuration.
+---
 
-The package-image service calls a package-image signing function by name; that function's source is not included in this repository. Confirm that it is already deployed and correctly configured in the target Supabase project before relying on admin package-image uploads.
+<div align="center">
 
-## Tests and quality checks
+<a href="https://tramperindia.com/">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/tramper-logo-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/images/tramper-logo-light.png" />
+    <img src="docs/images/tramper-logo-light.png" alt="TRAMPER India" width="170" />
+  </picture>
+</a>
 
-Run the test suite:
+<p><strong>Go somewhere new.</strong></p>
 
-```bash
-npm test
-```
+<p>
+  <a href="https://tramperindia.com/">Official Website</a> &nbsp;·&nbsp;
+  <a href="https://tramperindia.com/packages">Packages</a> &nbsp;·&nbsp;
+  <a href="https://tramperindia.com/destinations">Destinations</a> &nbsp;·&nbsp;
+  <a href="https://tramperindia.com/contact">Plan a Journey</a> &nbsp;·&nbsp;
+  <a href="https://tramperindia.com/privacy">Privacy Notice</a>
+</p>
 
-Run the linter:
+<sub>© 2026 TRAMPER India. All rights reserved.</sub>
 
-```bash
-npm run lint
-```
-
-Check the production build:
-
-```bash
-npm run build
-```
-
-Tests cover public data services, admin authentication and data services, media handling, package compatibility, and multiline package-list parsing. Supabase Edge Function deployment and live database/Cloudinary behavior require validation in a configured environment; local unit tests do not deploy or validate those services.
-
-## Security notes
-
-- Never commit `.env.local`, API secrets, access tokens, private keys, or Supabase service-role credentials.
-- Keep server credentials in Supabase Edge Function secrets or an approved secret manager. Do not expose them through Vite's `VITE_*` variables.
-- The browser's Supabase publishable key is not a substitute for authorization. Enforce access with RLS, verified administrator membership, and server-side checks.
-- Review SQL migrations and Edge Function code before applying or deploying them; verify the target project's migration state first.
-- Keep uploads and deletion paths behind the server-side verification, authorization, and reference checks implemented by the functions.
-- The privacy policy and terms routes are placeholders and must be completed with approved content before public launch.
+</div>
