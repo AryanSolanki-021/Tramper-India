@@ -32,8 +32,56 @@ const PACKAGE_COLUMNS = [
   'departure_type',
   'created_at',
   'updated_at',
-  'destination:destinations(name,is_published,cover_image_url)',
+  'destination:destinations(id,name,slug,is_published,cover_image_url)',
 ].join(', ')
+
+function isMissingPackageDestinationsError(error) {
+  return ['PGRST205', '42P01', 'PGRST202'].includes(error?.code)
+    && /package_destinations/i.test(error?.message || '')
+}
+
+function normalizeDestinationIds(input) {
+  const candidates = Array.isArray(input?.destination_ids) && input.destination_ids.length
+    ? input.destination_ids
+    : input?.destination_id
+      ? [input.destination_id]
+      : []
+  return [...new Set(candidates.map((value) => String(value || '').trim()).filter(Boolean))]
+}
+
+function resolvePackageDestinations(item, linkRows = []) {
+  const primary = item.destination
+    ? { id: item.destination_id, ...item.destination }
+    : null
+  const byId = new Map()
+  if (primary?.id) byId.set(primary.id, primary)
+  for (const row of linkRows) {
+    const dest = Array.isArray(row.destination) ? row.destination[0] : row.destination
+    const destId = row.destination_id || dest?.id
+    if (destId && dest && !byId.has(destId)) {
+      byId.set(destId, { id: destId, ...dest })
+    }
+  }
+  const destinations = [...byId.values()]
+  const destination_ids = destinations.map((dest) => dest.id)
+  if (!destination_ids.length && item.destination_id) {
+    destination_ids.push(item.destination_id)
+  }
+  return { destinations, destination_ids }
+}
+
+async function fetchPackageDestinationRows(packageIds) {
+  if (!packageIds.length) return []
+  const { data, error } = await supabase
+    .from('package_destinations')
+    .select('package_id, destination_id, destination:destinations(id,name,slug,is_published,cover_image_url)')
+    .in('package_id', packageIds)
+  if (error) {
+    if (isMissingPackageDestinationsError(error)) return []
+    throw error
+  }
+  return data || []
+}
 
 export function slugifyPackage(value) {
   return String(value || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim()
@@ -68,15 +116,17 @@ export async function fetchPackages() {
   if (error) throw error
   if (!data.length) return data
 
-  const [imageResult, batchResult] = await Promise.all([
+  const packageIds = data.map((item) => item.id)
+  const [imageResult, batchResult, destinationLinkRows] = await Promise.all([
     supabase.from('package_images')
       .select('package_id, cloudinary_public_id, secure_url, alt_text, image_type, sort_order')
-      .in('package_id', data.map((item) => item.id))
+      .in('package_id', packageIds)
       .order('sort_order', { ascending: true }),
     supabase.from('package_batches')
       .select('id, package_id, departure_date, return_date, price_override, created_at, updated_at')
-      .in('package_id', data.map((item) => item.id))
+      .in('package_id', packageIds)
       .order('departure_date', { ascending: true }),
+    fetchPackageDestinationRows(packageIds),
   ])
   if (imageResult.error) throw imageResult.error
   if (batchResult.error) throw batchResult.error
@@ -94,11 +144,21 @@ export async function fetchPackages() {
     batches.push(batch)
     batchesByPackage.set(batch.package_id, batches)
   }
+  const destinationsByPackage = new Map()
+  for (const row of destinationLinkRows) {
+    const list = destinationsByPackage.get(row.package_id) || []
+    list.push(row)
+    destinationsByPackage.set(row.package_id, list)
+  }
 
   return data.map((item) => {
     const images = imagesByPackage.get(item.id) || []
     const batches = batchesByPackage.get(item.id) || []
-    if (!images.length) return { ...item, batches }
+    const { destinations, destination_ids } = resolvePackageDestinations(
+      item,
+      destinationsByPackage.get(item.id) || [],
+    )
+    if (!images.length) return { ...item, batches, destinations, destination_ids }
     const cover = images.find((image) => image.image_type === 'cover')
     const galleryEntries = images
       .filter((image) => image.image_type === 'gallery')
@@ -111,6 +171,8 @@ export async function fetchPackages() {
     return {
       ...item,
       batches,
+      destinations,
+      destination_ids,
       cover_image_url: cover?.secure_url || item.cover_image_url || null,
       gallery_image_urls: galleryEntries.map((image) => image.secure_url),
     }
@@ -118,7 +180,7 @@ export async function fetchPackages() {
 }
 
 export async function fetchPackageWithItinerary(id) {
-  const [packageResult, itineraryResult, imageResult, batchResult] = await Promise.all([
+  const [packageResult, itineraryResult, imageResult, batchResult, destinationLinkRows] = await Promise.all([
     supabase.from('packages').select(PACKAGE_COLUMNS).eq('id', id).single(),
     supabase.from('itinerary_days')
       .select('id, package_id, day_number, title, description, overnight_location')
@@ -132,12 +194,18 @@ export async function fetchPackageWithItinerary(id) {
       .select('id, package_id, departure_date, return_date, price_override, created_at, updated_at')
       .eq('package_id', id)
       .order('departure_date', { ascending: true }),
+    fetchPackageDestinationRows([id]),
   ])
 
   if (packageResult.error) throw packageResult.error
   if (itineraryResult.error) throw itineraryResult.error
   if (imageResult.error) throw imageResult.error
   if (batchResult.error) throw batchResult.error
+
+  const { destinations, destination_ids } = resolvePackageDestinations(
+    packageResult.data,
+    destinationLinkRows,
+  )
 
   const images = imageResult.data || []
   const coverImage = images.find((image) => image.image_type === 'cover') || (
@@ -167,7 +235,7 @@ export async function fetchPackageWithItinerary(id) {
     .sort((left, right) => left.sort_order - right.sort_order)
 
   return {
-    package: packageResult.data,
+    package: { ...packageResult.data, destinations, destination_ids },
     itinerary: itineraryResult.data,
     batches: batchResult.data || [],
     images,
@@ -178,8 +246,10 @@ export async function fetchPackageWithItinerary(id) {
 
 export async function savePackageWithItinerary(packageId, input, itinerary, expectedUpdatedAt = null) {
   const slug = slugifyPackage(input.slug)
+  const destinationIds = normalizeDestinationIds(input)
+  const primaryDestinationId = destinationIds[0] || ''
   if (!input.name?.trim()) throw new Error('Package name is required.')
-  if (!input.destination_id) throw new Error('Select a valid destination.')
+  if (!primaryDestinationId) throw new Error('Select at least one valid destination.')
   if (!slug) throw new Error('Package slug is required.')
   if (!Array.isArray(itinerary)) throw new Error('Package itinerary must be a list of days.')
 
@@ -228,7 +298,7 @@ export async function savePackageWithItinerary(packageId, input, itinerary, expe
 
   const packagePayload = {
     p_package_id: packageId || null,
-    p_destination_id: input.destination_id,
+    p_destination_id: primaryDestinationId,
     p_name: input.name.trim(),
     p_slug: slug,
     p_description: input.detailed_description?.trim() || null,
@@ -270,7 +340,20 @@ export async function savePackageWithItinerary(packageId, input, itinerary, expe
     p_itinerary_pdf_url: input.itinerary_pdf_url?.trim() || null,
   })
   if (extrasError) throw extrasError
-  return { ...data, package: updatedPackage || data.package }
+
+  let finalPackage = updatedPackage || data.package
+  const { data: destinationsResult, error: destinationsError } = await supabase.rpc('save_admin_package_destinations', {
+    p_package_id: data.package.id,
+    p_destination_ids: destinationIds,
+  })
+  if (destinationsError) {
+    if (isMissingPackageDestinationsError(destinationsError) && destinationIds.length <= 1) {
+      return { ...data, package: { ...finalPackage, destination_ids: destinationIds } }
+    }
+    throw destinationsError
+  }
+  if (destinationsResult?.package) finalPackage = destinationsResult.package
+  return { ...data, package: { ...finalPackage, destination_ids: destinationsResult?.destination_ids || destinationIds } }
 }
 
 export async function setPackageStatus(id, status, expectedUpdatedAt) {

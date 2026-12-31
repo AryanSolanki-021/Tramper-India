@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseTextEntries } from './packageDetails'
+import { parseDescriptionLines, parseTextEntries } from './packageDetails'
 
 describe('package details helpers', () => {
   it('splits multiline list fields without splitting ordinary sentences', () => {
@@ -13,5 +13,19 @@ describe('package details helpers', () => {
     ])
     expect(parseTextEntries('Booking deposit required.\nBalance due before travel.'))
       .toEqual(['Booking deposit required.', 'Balance due before travel.'])
+  })
+
+  it('parses description lines, removes empty lines, and strips leading bullet markers', () => {
+    expect(parseDescriptionLines(
+      '  First highlight  \n\n- Second highlight\n• Third highlight\n* Fourth highlight\n',
+    )).toEqual([
+      'First highlight',
+      'Second highlight',
+      'Third highlight',
+      'Fourth highlight',
+    ])
+    expect(parseDescriptionLines('Single-line summary.')).toEqual(['Single-line summary.'])
+    expect(parseDescriptionLines('   \n  ')).toEqual([])
+    expect(parseDescriptionLines(null)).toEqual([])
   })
 })

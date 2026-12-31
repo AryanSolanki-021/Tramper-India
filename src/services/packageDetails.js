@@ -6,3 +6,13 @@ export function parseTextEntries(value) {
 
   return [...new Set(entries)]
 }
+
+export function parseDescriptionLines(value) {
+  if (typeof value !== 'string') return []
+  return value
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => line.replace(/^(?:[-•*–—]+\s*)+/, '').trim())
+    .filter(Boolean)
+}

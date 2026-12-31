@@ -52,7 +52,7 @@ import { destinations as destinationImageFallbacks } from './data/destinations'
 import { packages as packageImageFallbacks } from './data/packages'
 import horizontalLogo from './assets/tramper-logo-horizontal.png'
 import GoogleReviewsSection from './components/GoogleReviewsSection'
-import { parseTextEntries } from './services/packageDetails'
+import { parseDescriptionLines, parseTextEntries } from './services/packageDetails'
 import {
   formatDepartureDate,
   getEffectiveDeparturePrice,
@@ -514,9 +514,31 @@ function Hero() {
   )
 }
 
+function DescriptionContent({ value, className = '', listClassName = '' }) {
+  const lines = parseDescriptionLines(value)
+  if (!lines.length) return null
+  if (lines.length === 1) return <p className={className || undefined}>{lines[0]}</p>
+  return (
+    <ul className={['description-bullet-list', listClassName].filter(Boolean).join(' ')}>
+      {lines.map((line, index) => <li key={index}>{line}</li>)}
+    </ul>
+  )
+}
+
+function getPackageDestinationEntries(item) {
+  if (Array.isArray(item?.destinations) && item.destinations.length) {
+    return item.destinations.filter((dest) => dest?.name)
+  }
+  if (item?.destination) {
+    return [{ id: item.destinationId || item.destinationSlug || item.destination, name: item.destination, slug: item.destinationSlug || '' }]
+  }
+  return []
+}
+
 function PackageCard({ item }) {
   const image = packageImageSource(item)
   const packagePath = `/packages/${item.slug}`
+  const destinationLabel = getPackageDestinationEntries(item).map((dest) => dest.name).join(', ')
   return (
     <article className="package-card">
       <Link
@@ -524,12 +546,12 @@ function PackageCard({ item }) {
         to={packagePath}
         aria-label={`View ${item.name} details`}
       >
-        {image ? <img src={optimizeCloudinaryUrl(image, 800)} alt={`${item.name} in ${item.destination}`} width="800" height="600" loading="lazy" decoding="async" /> : <Compass size={30} aria-hidden="true" />}
+        {image ? <img src={optimizeCloudinaryUrl(image, 800)} alt={`${item.name}${destinationLabel ? ` in ${destinationLabel}` : ''}`} width="800" height="600" loading="lazy" decoding="async" /> : <Compass size={30} aria-hidden="true" />}
         {item.category && <span>{item.category}</span>}
         {item.departureType === 'fixed' && <span className="fixed-departure-badge">Fixed Departure</span>}
       </Link>
       <div className="card-body">
-        <div className="card-meta"><span>{item.destination}</span><span>{item.durationDays ?? '—'} days / {item.durationNights ?? '—'} nights</span></div>
+        <div className="card-meta"><span>{destinationLabel}</span><span>{item.durationDays ?? '—'} days / {item.durationNights ?? '—'} nights</span></div>
         <h3>{item.name}</h3>
         {item.departureType === 'fixed' && item.nearestDepartureDate && <p className="card-next-departure"><CalendarDays size={13} aria-hidden="true" />Next: {formatDepartureDate(item.nearestDepartureDate)}</p>}
         <div className="card-footer"><strong>From {item.startingPrice}</strong><Link to={packagePath} aria-label={`View ${item.name} details`}>View details <ArrowRight size={15} /></Link></div>
@@ -1287,8 +1309,12 @@ function PackagesPage() {
   }
 
   const visiblePackages = packageRecords.filter((item) => (
-    [item.name, item.destination, item.category]
-      .some((value) => value?.toLocaleLowerCase().includes(search))
+    [
+      item.name,
+      item.destination,
+      ...(item.destinationNames || []),
+      item.category,
+    ].some((value) => value?.toLocaleLowerCase().includes(search))
   ))
 
   return (
@@ -1382,6 +1408,11 @@ function PackageDetailsPage() {
   const pricingTermLines = new Set(pricingTerms)
   const travelNotes = item.notes.filter((note) => !pricingTermLines.has(note))
   const hotelOptions = parseHotelOptions(item.hotelOptions)
+  const packageDestinations = getPackageDestinationEntries(item)
+  const destinationNamesLabel = packageDestinations.map((dest) => dest.name).join(', ')
+  const headingDestination = packageDestinations.length > 1
+    ? packageDestinations.map((dest) => dest.name).join(', ')
+    : item.destination
   const enquiryState = {
     source: 'package_detail',
     packageId: item.id,
@@ -1424,9 +1455,9 @@ function PackageDetailsPage() {
       <main className="package-detail-page">
         <section className="package-detail-hero" style={{ '--detail-image': heroBackground }}>
           <div className="container package-detail-hero-content">
-            <span className="eyebrow light">{item.destination}{item.category ? ` · ${item.category}` : ''}</span>
+            <span className="eyebrow light">{destinationNamesLabel}{item.category ? ` · ${item.category}` : ''}</span>
             <h1>{item.name}</h1>
-            {item.shortDescription && <p>{item.shortDescription}</p>}
+            {item.shortDescription && <DescriptionContent value={item.shortDescription} listClassName="package-hero-bullets" />}
             <div className="package-hero-facts">
               <span><CalendarDays size={16} aria-hidden="true" />{durationLabel}</span>
               <span><strong>Starting from</strong> {startingPrice}{item.priceBasis ? ` · ${item.priceBasis}` : ''}</span>
@@ -1438,14 +1469,32 @@ function PackageDetailsPage() {
           <div className="container package-overview-layout">
             <article className="package-about-copy">
               <span className="eyebrow">ABOUT THIS JOURNEY</span>
-              <h2>Experience {item.destination}</h2>
-              <p>{item.detailedDescription || item.shortDescription}</p>
+              <h2>Experience {headingDestination}</h2>
+              <DescriptionContent value={item.detailedDescription || item.shortDescription} listClassName="package-description-bullets" />
               <ul className="package-journey-highlights" aria-label="Package highlights">
-                {item.destination && <li><MapPin size={16} aria-hidden="true" /><span><strong>Destination</strong>{item.destination}</span></li>}
+                {packageDestinations.length > 0 && (
+                  <li>
+                    <MapPin size={16} aria-hidden="true" />
+                    <span>
+                      <strong>{packageDestinations.length > 1 ? 'Destinations' : 'Destination'}</strong>
+                      {destinationNamesLabel}
+                    </span>
+                  </li>
+                )}
                 {item.category && <li><Compass size={16} aria-hidden="true" /><span><strong>Category</strong>{item.category}</span></li>}
                 {(item.durationDays || item.durationNights !== null) && <li><CalendarDays size={16} aria-hidden="true" /><span><strong>Duration</strong>{durationLabel}</span></li>}
               </ul>
-              {item.destinationSlug && <Link className="text-link" to={`/destinations/${item.destinationSlug}`}>Explore {item.destination} <ArrowRight size={15} /></Link>}
+              {packageDestinations.some((dest) => dest.slug) && (
+                <div className="package-destination-pills" aria-label="Explore linked destinations">
+                  {packageDestinations.filter((dest) => dest.slug).map((dest) => (
+                    <Link className="package-destination-pill" key={dest.slug} to={`/destinations/${dest.slug}`}>
+                      <MapPin size={13} aria-hidden="true" />
+                      <span>Explore {dest.name}</span>
+                      <ArrowRight size={13} aria-hidden="true" />
+                    </Link>
+                  ))}
+                </div>
+              )}
             </article>
             <aside className="package-price-card" aria-label="Package pricing">
               <span className="package-price-label">Starting from</span>
