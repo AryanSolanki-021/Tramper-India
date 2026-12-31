@@ -581,7 +581,7 @@ function Benefits() {
     })
   }, { scope: sectionRef })
 
-  return <section className="section benefits-section" ref={sectionRef}><div className="container"><SectionHeading eyebrow="WHY TRAMPER" title={<>Why Travel With <em>TRAMPER?</em></>} copy="Thoughtful journeys, personal assistance and experiences worth remembering." /><div className="benefit-grid">{benefits.map(([Icon, title, copy]) => <article className="benefit-card" key={title}><span className="benefit-icon"><Icon size={25} strokeWidth={1.7} /></span><h3>{title}</h3><p>{copy}</p></article>)}</div></div></section>
+  return <section className="section benefits-section" ref={sectionRef}><div className="container"><SectionHeading eyebrow="WHY TRAMPER" title={<>Why Travel With <em>TRAMPER?</em></>} copy="Thoughtful journeys, personal assistance and experiences worth remembering." /><div className="benefit-grid">{benefits.map(([Icon, title, copy]) => <article className="benefit-card" key={title}><span className="benefit-icon"><Icon size={25} strokeWidth={1.7} /></span><div className="benefit-copy"><h3>{title}</h3><p>{copy}</p></div></article>)}</div></div></section>
 }
 
 function getDestinationCardContent(item) {
