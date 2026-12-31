@@ -847,8 +847,8 @@ function Gallery() {
         {loading ? <p className="empty-content" role="status">Loading published Gallery images…</p>
           : error ? <p className="empty-content" role="alert">Gallery images are temporarily unavailable.</p>
             : images.length ? <div className={paused ? 'moving-gallery is-paused' : 'moving-gallery'}>
-              <div className="moving-row moving-row-one">{rowOne.map((image, index) => <button type="button" key={`row-one-${image.id}-${index}`} onClick={() => setLightboxIndex(index % images.length)} aria-label={`Open ${image.alt_text}`}><img src={optimizeCloudinaryUrl(image.secure_url, 800)} alt={image.alt_text} width="300" height="220" loading="lazy" decoding="async" /></button>)}</div>
-              <div className="moving-row moving-row-two">{doubledRowTwo.map((image, index) => <button type="button" key={`row-two-${image.id}-${index}`} onClick={() => setLightboxIndex(images.findIndex((item) => item.id === image.id))} aria-label={`Open ${image.alt_text}`}><img src={optimizeCloudinaryUrl(image.secure_url, 800)} alt={image.alt_text} width="300" height="220" loading="lazy" decoding="async" /></button>)}</div>
+              <div className="moving-row moving-row-one">{rowOne.map((image, index) => <button type="button" key={`row-one-${image.id}-${index}`} onClick={() => setLightboxIndex(index % images.length)} aria-label={`Open ${image.alt_text}`}><img src={optimizeCloudinaryUrl(image.secure_url, 400)} alt={image.alt_text} width="300" height="220" loading="lazy" decoding="async" /></button>)}</div>
+              <div className="moving-row moving-row-two">{doubledRowTwo.map((image, index) => <button type="button" key={`row-two-${image.id}-${index}`} onClick={() => setLightboxIndex(images.findIndex((item) => item.id === image.id))} aria-label={`Open ${image.alt_text}`}><img src={optimizeCloudinaryUrl(image.secure_url, 400)} alt={image.alt_text} width="300" height="220" loading="lazy" decoding="async" /></button>)}</div>
             </div> : <p className="empty-content" role="status">Published Gallery images will appear here.</p>}
         <div className="section-link"><Link className="text-link" to="/gallery">Visit the gallery <ArrowRight size={17} /></Link></div>
       </div>
@@ -889,7 +889,7 @@ function Enquiry() {
     })
   }, { scope: sectionRef })
 
-  return <section className="enquiry-section" ref={sectionRef}><div className="enquiry-image" aria-hidden="true"><img src={optimizeCloudinaryUrl('/assets/bkg_image.jpg')} alt="" loading="lazy" /></div><div className="container enquiry-content"><span className="eyebrow light">YOUR NEXT CHAPTER</span><h2>Your Next Adventure<br /><em>Starts Here.</em></h2><p>Tell us where you want to go. Share a few details and our team can help you explore the right journey.</p><div className="hero-actions"><Link className="button" to="/contact" state={{ enquiry: { source: 'home_enquiry' } }}>Enquire now <ArrowRight size={17} /></Link>{whatsappUrl && <a className="button button-outline-light" href={whatsappUrl} target="_blank" rel="noopener noreferrer"><MessageCircle size={16} />WhatsApp us</a>}</div></div></section>
+  return <section className="enquiry-section" ref={sectionRef}><div className="enquiry-image" aria-hidden="true"><img src={optimizeCloudinaryUrl('/assets/bkg_image.jpg')} alt="" width="2986" height="1280" loading="lazy" decoding="async" /></div><div className="container enquiry-content"><span className="eyebrow light">YOUR NEXT CHAPTER</span><h2>Your Next Adventure<br /><em>Starts Here.</em></h2><p>Tell us where you want to go. Share a few details and our team can help you explore the right journey.</p><div className="hero-actions"><Link className="button" to="/contact" state={{ enquiry: { source: 'home_enquiry' } }}>Enquire now <ArrowRight size={17} /></Link>{whatsappUrl && <a className="button button-outline-light" href={whatsappUrl} target="_blank" rel="noopener noreferrer"><MessageCircle size={16} />WhatsApp us</a>}</div></div></section>
 }
 
 function getSocialLinks(settings) {
@@ -1468,7 +1468,7 @@ function PackageDetailsPage() {
             </div>
           </section>
         )}
-        {item.galleryImages.length > 0 && <section className="section package-gallery-section"><div className="container"><SectionHeading eyebrow="IN PICTURES" title={<>Journey <em>Gallery</em></>} /><div className="package-detail-gallery">{item.galleryImages.map((photo) => <img key={photo.cloudinary_public_id || photo.secure_url} src={photo.secure_url} alt={photo.alt_text || item.name} loading="lazy" />)}</div></div></section>}
+        {item.galleryImages.length > 0 && <section className="section package-gallery-section"><div className="container"><SectionHeading eyebrow="IN PICTURES" title={<>Journey <em>Gallery</em></>} /><div className="package-detail-gallery">{item.galleryImages.map((photo) => <img key={photo.cloudinary_public_id || photo.secure_url} src={optimizeCloudinaryUrl(photo.secure_url, 800)} alt={photo.alt_text || item.name} width="800" height="600" loading="lazy" decoding="async" />)}</div></div></section>}
         {travelNotes.length > 0 && <section className="section package-notes-section"><div className="container package-notes-card">
           <span className="eyebrow">IMPORTANT TRAVEL INFORMATION</span>
           <h2>Before you travel</h2>

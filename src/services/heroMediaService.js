@@ -5,7 +5,7 @@ export const MAX_HERO_VIDEO_SIZE = 100 * 1024 * 1024
 export const MAX_HERO_VIDEO_DURATION = 30
 export const MAX_HERO_VIDEO_WIDTH = 1920
 export const MAX_HERO_VIDEO_HEIGHT = 1080
-export const DEFAULT_HERO_IMAGE_URL = 'https://images.unsplash.com/photo-1500534623283-312aade485b7?auto=format&fit=crop&w=2200&q=85'
+export const DEFAULT_HERO_IMAGE_URL = 'https://images.unsplash.com/photo-1500534623283-312aade485b7?auto=format&fit=crop&w=1200&q=80'
 
 const HERO_MEDIA_ID = '00000000-0000-0000-0000-000000000001'
 const HERO_MEDIA_COLUMNS = 'id, media_type, video_cloudinary_public_id, video_secure_url, poster_cloudinary_public_id, poster_secure_url, mobile_video_enabled, is_published, updated_at, updated_by'
