@@ -37,7 +37,7 @@ describe('packages service', () => {
     await expect(fetchPackages()).resolves.toEqual([{ ...records[0], batches: [] }])
     expect(supabaseMock.from).toHaveBeenCalledWith('packages')
     expect(supabaseMock.from).toHaveBeenCalledWith('package_images')
-    expect(select.mock.calls[0][0]).toContain('destination:destinations(')
+    expect(select.mock.calls[0][0]).toContain('destination:destinations!packages_destination_id_fkey(')
     expect(order).toHaveBeenCalledWith('created_at', { ascending: false })
     expect(imageIn).toHaveBeenCalledWith('package_id', ['package-id'])
   })

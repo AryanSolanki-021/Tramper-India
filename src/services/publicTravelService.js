@@ -35,7 +35,7 @@ const PACKAGE_COLUMNS = [
   'departure_type',
   'created_at',
   'updated_at',
-  'destination:destinations!inner(id, name, slug, description, cover_image_url, is_published)',
+  'destination:destinations!packages_destination_id_fkey!inner(id, name, slug, description, cover_image_url, is_published)',
 ].join(', ')
 const PACKAGE_IMAGE_COLUMNS = 'package_id, cloudinary_public_id, secure_url, alt_text, image_type, sort_order'
 const ITINERARY_COLUMNS = 'id, package_id, day_number, title, description, overnight_location'
@@ -403,7 +403,7 @@ export async function searchPublicTravel(query) {
   const [packageResult, destinationResult, packageLinksResult] = await Promise.all([
     supabase
       .from('packages')
-      .select('id, name, slug, category, destination:destinations!inner(id, name, slug, is_published)')
+      .select('id, name, slug, category, destination:destinations!packages_destination_id_fkey!inner(id, name, slug, is_published)')
       .eq('status', 'published')
       .eq('destination.is_published', true),
     supabase

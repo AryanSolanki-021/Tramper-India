@@ -70,7 +70,7 @@ class SupabaseEnquiryStore implements EnquiryStore {
   async findPublishedPackage(identity: PackageIdentity): Promise<VerifiedPackage | null> {
     const { data, error } = await this.client
       .from('packages')
-      .select('id, slug, name, departure_type, price, price_basis, destination:destinations!inner(is_published)')
+      .select('id, slug, name, departure_type, price, price_basis, destination:destinations!packages_destination_id_fkey!inner(is_published)')
       .eq('id', identity.id)
       .eq('slug', identity.slug)
       .eq('status', 'published')
@@ -91,7 +91,7 @@ class SupabaseEnquiryStore implements EnquiryStore {
   async findUpcomingBatch(identity: PackageIdentity, batchId: string, today: string) {
     const { data, error } = await this.client
       .from('package_batches')
-      .select('id, departure_date, return_date, price_override, package:packages!inner(name, price, price_basis, departure_type, status, destination:destinations!inner(is_published))')
+      .select('id, departure_date, return_date, price_override, package:packages!inner(name, price, price_basis, departure_type, status, destination:destinations!packages_destination_id_fkey!inner(is_published))')
       .eq('id', batchId)
       .eq('package_id', identity.id)
       .eq('package.slug', identity.slug)
