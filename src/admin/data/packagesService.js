@@ -32,7 +32,7 @@ const PACKAGE_COLUMNS = [
   'departure_type',
   'created_at',
   'updated_at',
-  'destination:destinations(id,name,slug,is_published,cover_image_url)',
+  'destination:destinations!packages_destination_id_fkey(id,name,slug,is_published,cover_image_url)',
 ].join(', ')
 
 function isMissingPackageDestinationsError(error) {
