@@ -4,7 +4,7 @@ import {
   validateDepartureBatches,
 } from '../../services/packageDepartures'
 
-const PACKAGE_COLUMNS = [
+const BASE_PACKAGE_COLUMNS = [
   'id',
   'destination_id',
   'name',
@@ -33,7 +33,14 @@ const PACKAGE_COLUMNS = [
   'created_at',
   'updated_at',
   'destination:destinations!packages_destination_id_fkey(id,name,slug,is_published,cover_image_url)',
-].join(', ')
+]
+const LEGACY_PACKAGE_COLUMNS = BASE_PACKAGE_COLUMNS.join(', ')
+const PACKAGE_COLUMNS = [...BASE_PACKAGE_COLUMNS, 'route', 'starting_locations'].join(', ')
+
+function isMissingRouteFieldsError(error) {
+  return ['42703', 'PGRST204', 'PGRST202'].includes(error?.code)
+    && /\b(route|starting_locations|save_admin_package_route_fields)\b/i.test(error?.message || '')
+}
 
 function isMissingPackageDestinationsError(error) {
   return ['PGRST205', '42P01', 'PGRST202'].includes(error?.code)
@@ -107,11 +114,19 @@ export async function uploadPackageItineraryPdf(file, slug) {
 }
 
 export async function fetchPackages() {
-  const { data, error } = await supabase
+  let { data, error } = await supabase
     .from('packages')
     .select(PACKAGE_COLUMNS)
     .order('sort_order', { ascending: true })
     .order('created_at', { ascending: false })
+
+  if (error && isMissingRouteFieldsError(error)) {
+    ;({ data, error } = await supabase
+      .from('packages')
+      .select(LEGACY_PACKAGE_COLUMNS)
+      .order('sort_order', { ascending: true })
+      .order('created_at', { ascending: false }))
+  }
 
   if (error) throw error
   if (!data.length) return data
@@ -180,8 +195,15 @@ export async function fetchPackages() {
 }
 
 export async function fetchPackageWithItinerary(id) {
+  const packageQuery = async () => {
+    let result = await supabase.from('packages').select(PACKAGE_COLUMNS).eq('id', id).single()
+    if (result.error && isMissingRouteFieldsError(result.error)) {
+      result = await supabase.from('packages').select(LEGACY_PACKAGE_COLUMNS).eq('id', id).single()
+    }
+    return result
+  }
   const [packageResult, itineraryResult, imageResult, batchResult, destinationLinkRows] = await Promise.all([
-    supabase.from('packages').select(PACKAGE_COLUMNS).eq('id', id).single(),
+    packageQuery(),
     supabase.from('itinerary_days')
       .select('id, package_id, day_number, title, description, overnight_location')
       .eq('package_id', id)
@@ -342,6 +364,24 @@ export async function savePackageWithItinerary(packageId, input, itinerary, expe
   if (extrasError) throw extrasError
 
   let finalPackage = updatedPackage || data.package
+  const trimmedRoute = input.route?.trim() || null
+  const trimmedStartingLocations = input.starting_locations?.trim() || null
+  if (trimmedRoute !== null || trimmedStartingLocations !== null || input.route !== undefined || input.starting_locations !== undefined) {
+    const { data: routeUpdatedPackage, error: routeError } = await supabase.rpc('save_admin_package_route_fields', {
+      p_package_id: data.package.id,
+      p_route: trimmedRoute,
+      p_starting_locations: trimmedStartingLocations,
+    })
+    if (routeError) {
+      if (!isMissingRouteFieldsError(routeError)) throw routeError
+      if (trimmedRoute !== null || trimmedStartingLocations !== null) {
+        throw new Error('Route and starting locations are not configured yet. Apply the latest route/starting_locations SQL migration, then try again.')
+      }
+    } else if (routeUpdatedPackage) {
+      finalPackage = routeUpdatedPackage
+    }
+  }
+
   const { data: destinationsResult, error: destinationsError } = await supabase.rpc('save_admin_package_destinations', {
     p_package_id: data.package.id,
     p_destination_ids: destinationIds,

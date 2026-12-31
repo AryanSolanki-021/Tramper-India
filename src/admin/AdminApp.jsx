@@ -74,7 +74,8 @@ const SettingsDirtyContext = createContext(() => {})
 
 function createBlankPackageForm() {
   return {
-    name: '', slug: '', destination_id: '', destination_ids: [], category: '', short_description: '', detailed_description: '',
+    name: '', slug: '', destination_id: '', destination_ids: [], category: '', route: '', starting_locations: '',
+    short_description: '', detailed_description: '',
     price: '', price_basis: 'Per person', duration_days: '', duration_nights: '',
     itinerary: [{ day: 1, title: '', description: '' }], cover_image_url: '', gallery_image_urls: [],
     inclusions: [''], exclusions: [''], notes: [''], pricing_terms: '', hotel_options: '',
@@ -752,6 +753,8 @@ function PackageForm() {
             destination_id: loadedDestinationIds[0] || row.destination_id || '',
             destination_ids: loadedDestinationIds,
             category: row.category || '',
+            route: row.route || '',
+            starting_locations: row.starting_locations || '',
             short_description: row.short_description || '',
             detailed_description: row.description || '',
             price: row.price ?? '',
@@ -1352,6 +1355,24 @@ function PackageForm() {
             <Field label="Price basis"><select value={form.price_basis} onChange={(event) => setValue('price_basis', event.target.value)}><option>Per person</option><option>Per couple</option><option>Per group</option></select></Field>
             <Field label="Duration in days" error={errors.duration_days}><input type="number" min="1" step="1" required value={form.duration_days} onChange={(event) => setValue('duration_days', event.target.value)} onWheel={(event) => event.currentTarget.blur()} /></Field>
             <Field label="Duration in nights" error={errors.duration_nights}><input type="number" min="0" step="1" value={form.duration_nights} onChange={(event) => setValue('duration_nights', event.target.value)} onWheel={(event) => event.currentTarget.blur()} /></Field>
+            <Field label="Route">
+              <input
+                type="text"
+                value={form.route || ''}
+                onChange={(event) => setValue('route', event.target.value)}
+                placeholder="e.g., Sarahan • Tabo • Kaza • Kalpa • Shimla"
+              />
+              <small className="field-hint">Optional. Shown concisely on package cards (max 2 lines).</small>
+            </Field>
+            <Field label="Starting locations">
+              <input
+                type="text"
+                value={form.starting_locations || ''}
+                onChange={(event) => setValue('starting_locations', event.target.value)}
+                placeholder="e.g., Ex. Ahmedabad, Vadodara, Surat"
+              />
+              <small className="field-hint">Optional. Departure hubs displayed as a compact badge on cards.</small>
+            </Field>
             <Field label="Short description" className="span-2">
               <textarea
                 rows="3"
@@ -1419,7 +1440,7 @@ function PackageForm() {
             )}
           </div>
           </div>}
-          {activeTab === 5 && <div className="form-section"><div className="form-section-heading"><span>06</span><div><h2>Preview & publish</h2><p>Review the package and choose its publication status.</p></div></div><div className="package-preview"><img src={coverSource} alt="" /><div><span>{selectedDestinations.length ? selectedDestinations.map((item) => item.name).join(', ') : 'Destination'}</span><h3>{form.name || 'Untitled package'}</h3>{renderAdminDescriptionPreview(form.short_description)}<div><strong>{form.price !== '' && form.price !== null ? `₹${Number(form.price).toLocaleString('en-IN')}` : '₹—'}</strong><small>{form.duration_days || '—'} days / {form.duration_nights === '' ? '—' : form.duration_nights} nights</small></div></div></div><div className="publish-options"><label className="check-row"><input type="checkbox" checked={!!form.is_featured} onChange={(event) => setValue('is_featured', event.target.checked)} /><span><strong>Featured package</strong><small>Only published packages with published destinations are eligible for public display.</small></span></label><label className="check-row"><input type="checkbox" checked={!!form.is_trending} onChange={(event) => setValue('is_trending', event.target.checked)} /><span><strong>Trending package</strong><small>Highlight this published package on the homepage hero.</small></span></label><Field label="Publication status"><select value={form.status} onChange={(event) => setValue('status', event.target.value)}><option value="draft">Draft / Unpublished</option><option value="published">Published</option><option value="archived">Archived</option></select></Field><Field label="Sort order (Packages page)"><input type="number" step="1" value={form.sort_order ?? 0} onChange={(event) => setValue('sort_order', event.target.value)} /></Field><Field label="Featured order (Homepage)"><input type="number" step="1" value={form.featured_order ?? 0} onChange={(event) => setValue('featured_order', event.target.value)} /></Field></div></div>}
+          {activeTab === 5 && <div className="form-section"><div className="form-section-heading"><span>06</span><div><h2>Preview & publish</h2><p>Review the package and choose its publication status.</p></div></div><div className="package-preview"><img src={coverSource} alt="" /><div><span>{selectedDestinations.length ? selectedDestinations.map((item) => item.name).join(', ') : 'Destination'}</span><h3>{form.name || 'Untitled package'}</h3>{renderAdminDescriptionPreview(form.short_description)}{(form.route?.trim() || form.starting_locations?.trim()) && <div className="preview-route-meta">{form.route?.trim() && <small>{form.route.trim()}</small>}{form.starting_locations?.trim() && <small className="preview-starting-badge">{form.starting_locations.trim()}</small>}</div>}<div><strong>{form.price !== '' && form.price !== null ? `₹${Number(form.price).toLocaleString('en-IN')}` : '₹—'}</strong><small>{form.duration_days || '—'} days / {form.duration_nights === '' ? '—' : form.duration_nights} nights</small></div></div></div><div className="publish-options"><label className="check-row"><input type="checkbox" checked={!!form.is_featured} onChange={(event) => setValue('is_featured', event.target.checked)} /><span><strong>Featured package</strong><small>Only published packages with published destinations are eligible for public display.</small></span></label><label className="check-row"><input type="checkbox" checked={!!form.is_trending} onChange={(event) => setValue('is_trending', event.target.checked)} /><span><strong>Trending package</strong><small>Highlight this published package on the homepage hero.</small></span></label><Field label="Publication status"><select value={form.status} onChange={(event) => setValue('status', event.target.value)}><option value="draft">Draft / Unpublished</option><option value="published">Published</option><option value="archived">Archived</option></select></Field><Field label="Sort order (Packages page)"><input type="number" step="1" value={form.sort_order ?? 0} onChange={(event) => setValue('sort_order', event.target.value)} /></Field><Field label="Featured order (Homepage)"><input type="number" step="1" value={form.featured_order ?? 0} onChange={(event) => setValue('featured_order', event.target.value)} /></Field></div></div>}
           <div className="form-navigation"><button type="button" className="admin-secondary" disabled={activeTab === 0 || saving || uploading || pdfUploading} onClick={() => setActiveTab((value) => value - 1)}><ChevronLeft size={16} />Back</button>{activeTab < tabs.length - 1 ? <button type="button" className="admin-primary" disabled={uploading || pdfUploading} onClick={() => setActiveTab((value) => value + 1)}>Continue<ArrowRight size={16} /></button> : <button type="button" className="admin-primary" onClick={save} disabled={saving || uploading || pdfUploading}>{saving ? 'Saving…' : uploading || pdfUploading ? 'Uploading…' : <><Check size={16} />Save package</>}</button>}</div>
         </section>
       </div>

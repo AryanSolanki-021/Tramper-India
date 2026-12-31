@@ -569,6 +569,28 @@
 .preview-description-bullets li::marker {
   color: #f26522;
 }
+.preview-route-meta {
+  display: grid;
+  justify-items: start;
+  gap: 5px;
+  margin: 0 0 12px;
+  border: 0 !important;
+  padding: 0 !important;
+}
+.preview-route-meta small {
+  color: #5b554e;
+  font-size: 11px;
+  line-height: 1.4;
+}
+.preview-starting-badge {
+  border: 1px solid #f2b793;
+  border-radius: 999px;
+  padding: 2px 8px;
+  background: #fff4ec;
+  color: #c2410c !important;
+  font-size: 10px !important;
+  font-weight: 700;
+}
 
 @media (max-width: 680px) {
   .departure-batch-editor { grid-template-columns: minmax(0, 1fr); gap: 12px; }

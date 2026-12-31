@@ -7,7 +7,7 @@ import {
 } from './packageDepartures'
 
 const DESTINATION_COLUMNS = 'id, name, slug, description, cover_image_url, is_published, created_at'
-const PACKAGE_COLUMNS = [
+const BASE_PACKAGE_COLUMNS = [
   'id',
   'destination_id',
   'name',
@@ -36,7 +36,14 @@ const PACKAGE_COLUMNS = [
   'created_at',
   'updated_at',
   'destination:destinations!packages_destination_id_fkey!inner(id, name, slug, description, cover_image_url, is_published)',
-].join(', ')
+]
+const LEGACY_PACKAGE_COLUMNS = BASE_PACKAGE_COLUMNS.join(', ')
+const PACKAGE_COLUMNS = [...BASE_PACKAGE_COLUMNS, 'route', 'starting_locations'].join(', ')
+
+function isMissingRouteFieldsError(error) {
+  return ['42703', 'PGRST204'].includes(error?.code)
+    && /\b(route|starting_locations)\b/i.test(error?.message || '')
+}
 const PACKAGE_IMAGE_COLUMNS = 'package_id, cloudinary_public_id, secure_url, alt_text, image_type, sort_order'
 const ITINERARY_COLUMNS = 'id, package_id, day_number, title, description, overnight_location'
 
@@ -160,6 +167,8 @@ function mapPackageRecord(record, imageRows = [], itinerary = [], batchRows = []
     notes: parseTextEntries(record.notes),
     pricingTerms: record.pricing_terms || '',
     hotelOptions: record.hotel_options || '',
+    route: record.route || '',
+    startingLocations: record.starting_locations || '',
     sortOrder: record.sort_order ?? 0,
     featuredOrder: record.featured_order ?? 0,
     isTrending: record.is_trending === true,
@@ -252,12 +261,20 @@ async function getBatchRows(packageIds) {
   return data || []
 }
 
-function publishedPackageQuery() {
+function publishedPackageQuery(columns = PACKAGE_COLUMNS) {
   return supabase
     .from('packages')
-    .select(PACKAGE_COLUMNS)
+    .select(columns)
     .eq('status', 'published')
     .eq('destination.is_published', true)
+}
+
+async function runPublishedPackageQuery(applyFilters) {
+  let result = await applyFilters(publishedPackageQuery(PACKAGE_COLUMNS))
+  if (result.error && isMissingRouteFieldsError(result.error)) {
+    result = await applyFilters(publishedPackageQuery(LEGACY_PACKAGE_COLUMNS))
+  }
+  return result
 }
 
 export async function getPublishedDestinations() {
@@ -272,27 +289,25 @@ export async function getPublishedDestinations() {
 }
 
 export async function getPublishedPackages() {
-  const { data, error } = await publishedPackageQuery()
-    .order('sort_order', { ascending: true })
-    .order('created_at', { ascending: false })
+  const { data, error } = await runPublishedPackageQuery((query) => (
+    query.order('sort_order', { ascending: true }).order('created_at', { ascending: false })
+  ))
   if (error) throw new Error(`Unable to load published packages: ${error.message}`)
   return mapPackageRecords(data || [])
 }
 
 export async function getFeaturedPackages() {
-  const { data, error } = await publishedPackageQuery()
-    .eq('is_featured', true)
-    .order('featured_order', { ascending: true })
-    .order('created_at', { ascending: false })
+  const { data, error } = await runPublishedPackageQuery((query) => (
+    query.eq('is_featured', true).order('featured_order', { ascending: true }).order('created_at', { ascending: false })
+  ))
   if (error) throw new Error(`Unable to load featured packages: ${error.message}`)
   return mapPackageRecords(data || [])
 }
 
 export async function getTrendingPackages() {
-  const { data, error } = await publishedPackageQuery()
-    .eq('is_trending', true)
-    .order('sort_order', { ascending: true })
-    .order('created_at', { ascending: false })
+  const { data, error } = await runPublishedPackageQuery((query) => (
+    query.eq('is_trending', true).order('sort_order', { ascending: true }).order('created_at', { ascending: false })
+  ))
   if (error) throw new Error(`Unable to load trending packages: ${error.message}`)
   return mapPackageRecords(data || [])
 }
@@ -326,9 +341,9 @@ export async function getPackageItinerary(packageId) {
 }
 
 export async function getPackageBySlug(slug) {
-  const { data, error } = await publishedPackageQuery()
-    .eq('slug', slug)
-    .maybeSingle()
+  const { data, error } = await runPublishedPackageQuery((query) => (
+    query.eq('slug', slug).maybeSingle()
+  ))
 
   if (error) throw new Error(`Unable to load package details: ${error.message}`)
   if (!data) return null
@@ -356,10 +371,12 @@ export async function getDestinationBySlug(slug) {
 
 export async function getPackagesByDestination(destinationId) {
   const [primaryResult, linkedResult] = await Promise.all([
-    publishedPackageQuery()
-      .eq('destination_id', destinationId)
-      .order('sort_order', { ascending: true })
-      .order('created_at', { ascending: false }),
+    runPublishedPackageQuery((query) => (
+      query
+        .eq('destination_id', destinationId)
+        .order('sort_order', { ascending: true })
+        .order('created_at', { ascending: false })
+    )),
     supabase
       .from('package_destinations')
       .select('package_id')
@@ -379,10 +396,12 @@ export async function getPackagesByDestination(destinationId) {
 
   let extraRows = []
   if (extraIds.length) {
-    const { data, error } = await publishedPackageQuery()
-      .in('id', extraIds)
-      .order('sort_order', { ascending: true })
-      .order('created_at', { ascending: false })
+    const { data, error } = await runPublishedPackageQuery((query) => (
+      query
+        .in('id', extraIds)
+        .order('sort_order', { ascending: true })
+        .order('created_at', { ascending: false })
+    ))
     if (error) throw new Error(`Unable to load destination packages: ${error.message}`)
     extraRows = data || []
   }
