@@ -1245,6 +1245,29 @@ function PackagesPage() {
   )
 }
 
+function parseHotelOptions(value) {
+  return String(value || '')
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => {
+      const separatorIndex = line.indexOf('|')
+      if (separatorIndex !== -1) {
+        const label = line.slice(0, separatorIndex).trim()
+        const candidate = line.slice(separatorIndex + 1).trim()
+        try {
+          const parsed = new URL(candidate)
+          if ((parsed.protocol === 'http:' || parsed.protocol === 'https:') && label) {
+            return { label, url: parsed.toString() }
+          }
+        } catch {
+          // Fall back to Google Maps search when the value after | is not a valid URL.
+        }
+      }
+      return { label: line, url: buildMapsUrl(line) }
+    })
+}
+
 function PackageDetailsPage() {
   const { slug } = useParams()
   const [item, setItem] = useState(null)
@@ -1295,6 +1318,7 @@ function PackageDetailsPage() {
   const pricingTerms = parseTextEntries(item.pricingTerms)
   const pricingTermLines = new Set(pricingTerms)
   const travelNotes = item.notes.filter((note) => !pricingTermLines.has(note))
+  const hotelOptions = parseHotelOptions(item.hotelOptions)
   const enquiryState = {
     source: 'package_detail',
     packageId: item.id,
@@ -1424,12 +1448,23 @@ function PackageDetailsPage() {
             </div>
           </section>
         )}
-        {item.hotelOptions?.trim() && (
+        {hotelOptions.length > 0 && (
           <section className="section package-notes-section package-hotels-section">
             <div className="container package-notes-card">
               <span className="eyebrow">STAYS &amp; ACCOMMODATION</span>
               <h2>Hotel Options</h2>
-              <p className="package-hotel-options">{item.hotelOptions}</p>
+              <ul className="package-hotel-options">
+                {hotelOptions.map((option, index) => (
+                  <li key={`${option.label}-${index}`}>
+                    {option.url ? (
+                      <a href={option.url} target="_blank" rel="noopener noreferrer">
+                        {option.label}
+                        <span className="package-hotel-link-arrow" aria-hidden="true">↗</span>
+                      </a>
+                    ) : option.label}
+                  </li>
+                ))}
+              </ul>
             </div>
           </section>
         )}
