@@ -44,6 +44,49 @@ function relatedDestination(value) {
   return Array.isArray(value) ? value[0] || null : value || null
 }
 
+function isMissingPackageDestinationsError(error) {
+  return ['PGRST205', '42P01'].includes(error?.code)
+    && /package_destinations/i.test(error?.message || '')
+}
+
+function mergePackageDestinations(primaryDestination, destinationRows = []) {
+  const byId = new Map()
+  if (primaryDestination?.id && primaryDestination.is_published !== false) {
+    byId.set(primaryDestination.id, {
+      id: primaryDestination.id,
+      name: primaryDestination.name || '',
+      slug: primaryDestination.slug || '',
+      description: primaryDestination.description || '',
+    })
+  }
+  for (const row of destinationRows) {
+    const dest = relatedDestination(row.destination)
+    const destId = row.destination_id || dest?.id
+    if (destId && dest?.is_published === true && !byId.has(destId)) {
+      byId.set(destId, {
+        id: destId,
+        name: dest.name || '',
+        slug: dest.slug || '',
+        description: dest.description || '',
+      })
+    }
+  }
+  return [...byId.values()]
+}
+
+async function getPackageDestinationRows(packageIds) {
+  if (!packageIds.length) return []
+  const { data, error } = await supabase
+    .from('package_destinations')
+    .select('package_id, destination_id, destination:destinations(id, name, slug, description, cover_image_url, is_published)')
+    .in('package_id', packageIds)
+  if (error) {
+    if (isMissingPackageDestinationsError(error)) return []
+    throw new Error(`Unable to load package destinations: ${error.message}`)
+  }
+  return data || []
+}
+
 function formatPrice(price) {
   if (price === null || price === undefined || price === '') return '₹—'
   const amount = Number(price)
@@ -51,8 +94,9 @@ function formatPrice(price) {
   return `₹${amount.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`
 }
 
-function mapPackageRecord(record, imageRows = [], itinerary = [], batchRows = []) {
+function mapPackageRecord(record, imageRows = [], itinerary = [], batchRows = [], destinationRows = []) {
   const destination = relatedDestination(record.destination)
+  const destinations = mergePackageDestinations(destination, destinationRows)
   const coverImage = imageRows.find((image) => image.image_type === 'cover') || (
     record.cover_image_url
       ? {
@@ -97,6 +141,9 @@ function mapPackageRecord(record, imageRows = [], itinerary = [], batchRows = []
     destinationId: record.destination_id,
     destinationSlug: destination?.slug || '',
     destinationDescription: destination?.description || '',
+    destinations,
+    destinationIds: destinations.map((item) => item.id),
+    destinationNames: destinations.map((item) => item.name),
     category: record.category || '',
     durationDays: record.duration_days ?? null,
     durationNights: record.duration_nights ?? null,
@@ -160,9 +207,11 @@ async function getImageRows(packageIds) {
 
 async function mapPackageRecords(records) {
   if (!records.length) return []
-  const [imageRows, batchRows] = await Promise.all([
-    getImageRows(records.map((record) => record.id)),
+  const packageIds = records.map((record) => record.id)
+  const [imageRows, batchRows, destinationLinkRows] = await Promise.all([
+    getImageRows(packageIds),
     getBatchRows(records.filter((record) => record.departure_type === 'fixed').map((record) => record.id)),
+    getPackageDestinationRows(packageIds),
   ])
   const imagesByPackage = new Map()
   for (const image of imageRows) {
@@ -176,11 +225,18 @@ async function mapPackageRecords(records) {
     batches.push(batch)
     batchesByPackage.set(batch.package_id, batches)
   }
+  const destinationsByPackage = new Map()
+  for (const row of destinationLinkRows) {
+    const list = destinationsByPackage.get(row.package_id) || []
+    list.push(row)
+    destinationsByPackage.set(row.package_id, list)
+  }
   return records.map((record) => mapPackageRecord(
     record,
     imagesByPackage.get(record.id) || [],
     [],
     batchesByPackage.get(record.id) || [],
+    destinationsByPackage.get(record.id) || [],
   ))
 }
 
@@ -277,12 +333,13 @@ export async function getPackageBySlug(slug) {
   if (error) throw new Error(`Unable to load package details: ${error.message}`)
   if (!data) return null
 
-  const [images, itinerary, batches] = await Promise.all([
+  const [images, itinerary, batches, destinationRows] = await Promise.all([
     getPackageImages(data.id),
     getPackageItinerary(data.id),
     data.departure_type === 'fixed' ? getBatchRows([data.id]) : Promise.resolve([]),
+    getPackageDestinationRows([data.id]),
   ])
-  return mapPackageRecord(data, images, itinerary, batches)
+  return mapPackageRecord(data, images, itinerary, batches, destinationRows)
 }
 
 export async function getDestinationBySlug(slug) {
@@ -298,47 +355,99 @@ export async function getDestinationBySlug(slug) {
 }
 
 export async function getPackagesByDestination(destinationId) {
-  const { data, error } = await publishedPackageQuery()
-    .eq('destination_id', destinationId)
-    .order('sort_order', { ascending: true })
-    .order('created_at', { ascending: false })
+  const [primaryResult, linkedResult] = await Promise.all([
+    publishedPackageQuery()
+      .eq('destination_id', destinationId)
+      .order('sort_order', { ascending: true })
+      .order('created_at', { ascending: false }),
+    supabase
+      .from('package_destinations')
+      .select('package_id')
+      .eq('destination_id', destinationId),
+  ])
 
-  if (error) throw new Error(`Unable to load destination packages: ${error.message}`)
-  return mapPackageRecords(data || [])
+  if (primaryResult.error) throw new Error(`Unable to load destination packages: ${primaryResult.error.message}`)
+  if (linkedResult.error && !isMissingPackageDestinationsError(linkedResult.error)) {
+    throw new Error(`Unable to load destination packages: ${linkedResult.error.message}`)
+  }
+
+  const primaryRows = primaryResult.data || []
+  const seenIds = new Set(primaryRows.map((record) => record.id))
+  const extraIds = (linkedResult.data || [])
+    .map((row) => row.package_id)
+    .filter((id) => id && !seenIds.has(id))
+
+  let extraRows = []
+  if (extraIds.length) {
+    const { data, error } = await publishedPackageQuery()
+      .in('id', extraIds)
+      .order('sort_order', { ascending: true })
+      .order('created_at', { ascending: false })
+    if (error) throw new Error(`Unable to load destination packages: ${error.message}`)
+    extraRows = data || []
+  }
+
+  const merged = [...primaryRows, ...extraRows].sort((left, right) => {
+    const orderDiff = (left.sort_order ?? 0) - (right.sort_order ?? 0)
+    if (orderDiff !== 0) return orderDiff
+    return String(right.created_at || '').localeCompare(String(left.created_at || ''))
+  })
+
+  return mapPackageRecords(merged)
 }
 
 export async function searchPublicTravel(query) {
   const normalizedQuery = query.trim().toLocaleLowerCase()
   if (!normalizedQuery) return []
 
-  const [packageResult, destinationResult] = await Promise.all([
+  const [packageResult, destinationResult, packageLinksResult] = await Promise.all([
     supabase
       .from('packages')
-      .select('id, name, slug, category, destination:destinations!inner(name, slug, is_published)')
+      .select('id, name, slug, category, destination:destinations!inner(id, name, slug, is_published)')
       .eq('status', 'published')
       .eq('destination.is_published', true),
     supabase
       .from('destinations')
       .select('id, name, slug')
       .eq('is_published', true),
+    supabase
+      .from('package_destinations')
+      .select('package_id, destination:destinations(name, is_published)'),
   ])
 
   if (packageResult.error) throw new Error(`Unable to search published packages: ${packageResult.error.message}`)
   if (destinationResult.error) throw new Error(`Unable to search published destinations: ${destinationResult.error.message}`)
+  if (packageLinksResult.error && !isMissingPackageDestinationsError(packageLinksResult.error)) {
+    throw new Error(`Unable to search published package destinations: ${packageLinksResult.error.message}`)
+  }
+
+  const extraDestNamesByPkg = new Map()
+  for (const row of packageLinksResult.data || []) {
+    const dest = relatedDestination(row.destination)
+    if (!dest?.is_published || !dest.name) continue
+    const list = extraDestNamesByPkg.get(row.package_id) || []
+    if (!list.includes(dest.name)) list.push(dest.name)
+    extraDestNamesByPkg.set(row.package_id, list)
+  }
 
   const packageMatches = (packageResult.data || [])
     .filter((record) => {
       const destination = relatedDestination(record.destination)
-      return [record.name, record.category, destination?.name]
+      const allDestNames = [destination?.name, ...(extraDestNamesByPkg.get(record.id) || [])].filter(Boolean)
+      return [record.name, record.category, ...allDestNames]
         .some((value) => value?.toLocaleLowerCase().includes(normalizedQuery))
     })
-    .map((record) => ({
-      id: record.id,
-      name: record.name,
-      detail: relatedDestination(record.destination)?.name || '',
-      href: `/packages/${record.slug}`,
-      type: 'package',
-    }))
+    .map((record) => {
+      const primaryName = relatedDestination(record.destination)?.name || ''
+      const allNames = [...new Set([primaryName, ...(extraDestNamesByPkg.get(record.id) || [])].filter(Boolean))]
+      return {
+        id: record.id,
+        name: record.name,
+        detail: allNames.join(', '),
+        href: `/packages/${record.slug}`,
+        type: 'package',
+      }
+    })
   const destinationMatches = (destinationResult.data || [])
     .filter((record) => record.name.toLocaleLowerCase().includes(normalizedQuery))
     .map((record) => ({

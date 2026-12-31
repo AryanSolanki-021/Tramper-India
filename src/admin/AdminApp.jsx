@@ -74,13 +74,44 @@ const SettingsDirtyContext = createContext(() => {})
 
 function createBlankPackageForm() {
   return {
-    name: '', slug: '', destination_id: '', category: '', short_description: '', detailed_description: '',
+    name: '', slug: '', destination_id: '', destination_ids: [], category: '', short_description: '', detailed_description: '',
     price: '', price_basis: 'Per person', duration_days: '', duration_nights: '',
     itinerary: [{ day: 1, title: '', description: '' }], cover_image_url: '', gallery_image_urls: [],
     inclusions: [''], exclusions: [''], notes: [''], pricing_terms: '', hotel_options: '',
     sort_order: 0, featured_order: 0, is_trending: false, itinerary_pdf_url: '',
     is_featured: false, status: 'draft', departure_type: 'flexible', batches: [],
   }
+}
+
+function getPackageDestinationList(item) {
+  if (Array.isArray(item?.destinations) && item.destinations.length) {
+    return item.destinations.filter((dest) => dest?.id || dest?.name)
+  }
+  if (item?.destination?.name || item?.destination_id) {
+    return [{ id: item.destination_id, ...item.destination }]
+  }
+  return []
+}
+
+function formatPackageDestinationNames(item) {
+  const names = [...new Set(getPackageDestinationList(item).map((dest) => dest?.name).filter(Boolean))]
+  return names.length ? names.join(', ') : 'Unknown destination'
+}
+
+function renderAdminDescriptionPreview(value) {
+  const lines = String(value || '')
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => line.replace(/^(?:[-•*–—]+\s*)+/, '').trim())
+    .filter(Boolean)
+  if (!lines.length) return <p>Add a short description.</p>
+  if (lines.length === 1) return <p>{lines[0]}</p>
+  return (
+    <ul className="preview-description-bullets">
+      {lines.map((line, index) => <li key={index}>{line}</li>)}
+    </ul>
+  )
 }
 
 function AuthLoading() {
@@ -549,7 +580,7 @@ function Dashboard() {
       <section className="admin-panel"><div className="panel-heading"><div><span>CONTENT</span><h2>Recently updated packages</h2></div><Link to="/admin/packages">View all<ArrowRight size={14} /></Link></div>
         {packagesLoading ? <div className="empty-state" role="status"><p>Loading packages…</p></div>
           : packagesError ? <div className="form-error" role="alert"><AlertCircle size={16} />{packagesError}</div>
-            : packages.length ? <div className="recent-table">{recentPackages.map((item) => <article key={item.id}><img src={packageImage(item)} alt="" /><div><strong>{item.name}</strong><span>{item.destination?.name || 'Unknown destination'} · {item.duration_days || '—'} days</span></div><span className={`status ${item.status}`}>{item.status}</span><Link to={`/admin/packages/${item.id}/edit`}>Edit</Link></article>)}</div>
+            : packages.length ? <div className="recent-table">{recentPackages.map((item) => <article key={item.id}><img src={packageImage(item)} alt="" /><div><strong>{item.name}</strong><span>{formatPackageDestinationNames(item)} · {item.duration_days || '—'} days</span></div><span className={`status ${item.status}`}>{item.status}</span><Link to={`/admin/packages/${item.id}/edit`}>Edit</Link></article>)}</div>
               : <div className="empty-state"><Package size={30} /><h3>No packages yet</h3><p>Packages saved to Supabase will appear here.</p></div>}
       </section>
     </>
@@ -570,10 +601,15 @@ function PackagesPage() {
   const location = useLocation()
   let items = packages.filter((item) => [
     item.name,
-    item.destination?.name,
+    formatPackageDestinationNames(item),
     item.category,
   ].filter(Boolean).join(' ').toLowerCase().includes(query.toLowerCase()))
-  if (destination) items = items.filter((item) => item.destination_id === destination)
+  if (destination) {
+    items = items.filter((item) => (
+      item.destination_ids?.includes(destination)
+      || item.destination_id === destination
+    ))
+  }
   if (status) items = items.filter((item) => item.status === status)
   if (category) items = items.filter((item) => item.category === category)
   items.sort((a, b) => sort === 'sort_order'
@@ -582,9 +618,15 @@ function PackagesPage() {
       ? a.name.localeCompare(b.name)
       : String(b.updated_at || '').localeCompare(String(a.updated_at || '')))
   const categories = [...new Set(items.map((item) => item.category).filter(Boolean))]
-  const destinations = [...new Map(packages
-    .filter((item) => item.destination_id)
-    .map((item) => [item.destination_id, item.destination?.name || 'Unknown destination']))]
+  const destinationMap = new Map()
+  for (const item of packages) {
+    for (const dest of getPackageDestinationList(item)) {
+      if (dest?.id && !destinationMap.has(dest.id)) {
+        destinationMap.set(dest.id, dest.name || 'Unknown destination')
+      }
+    }
+  }
+  const destinations = [...destinationMap.entries()].sort((a, b) => a[1].localeCompare(b[1]))
 
   async function archive(item) {
     if (!window.confirm(`Archive "${item.name}"? It will remain available for future restoration.`)) return
@@ -630,7 +672,7 @@ function PackagesPage() {
         <div className="table-toolbar"><div className="table-search"><Search size={16} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search packages…" /></div><select value={destination} onChange={(event) => setDestination(event.target.value)}><option value="">All destinations</option>{destinations.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select><select value={status} onChange={(event) => setStatus(event.target.value)}><option value="">All statuses</option><option value="published">Published</option><option value="draft">Draft</option><option value="archived">Archived</option></select><select value={category} onChange={(event) => setCategory(event.target.value)}><option value="">All categories</option>{categories.map((item) => <option key={item}>{item}</option>)}</select><select value={sort} onChange={(event) => setSort(event.target.value)}><option value="sort_order">Sort: Order</option><option value="name">Sort: Name</option><option value="updated">Sort: Updated</option></select></div>
         {loading ? <div className="empty-state" role="status"><Package size={30} /><h3>Loading packages</h3><p>Fetching package records from Supabase…</p></div>
           : error ? <div className="empty-state"><Package size={30} /><h3>Packages could not be loaded</h3><p>Use Try again above after resolving the reported error.</p></div>
-            : items.length ? <div className="package-table"><div className="package-table-head"><span>Package</span><span>Destination</span><span>Price</span><span>Duration</span><span>State</span><span>Actions</span></div>{items.map((item) => <article key={item.id}><div className="package-name"><img src={packageImage(item)} alt="" /><div><strong>{item.name}</strong><small>{item.category || '—'}</small></div></div><span>{item.destination?.name || 'Unknown destination'}</span><strong>{item.price !== null && item.price !== undefined ? `₹${Number(item.price).toLocaleString('en-IN')}` : '₹—'}</strong><span>{item.duration_days || '—'} days</span><div className="package-state"><span className={`status ${item.status}`}>{item.status}</span>{item.is_featured && <small>Featured (#{item.featured_order ?? 0})</small>}{item.is_trending && <small className="package-trending-badge">Trending</small>}<small className="package-order-meta">Order #{item.sort_order ?? 0}</small></div><div className="row-actions"><Link to={`/packages/${item.slug}`} title="Preview" onClick={(event) => { event.preventDefault(); window.open(`/packages/${item.slug}`, '_blank') }}><Eye size={16} /></Link><Link to={`/admin/packages/${item.id}/edit`} title="Edit"><Settings size={16} /></Link><button type="button" className="row-delete-button" onClick={() => remove(item)} title={deletingId === item.id ? 'Deleting...' : 'Delete'} aria-label={deletingId === item.id ? `Deleting ${item.name}` : `Delete ${item.name}`} disabled={deletingId === item.id || archivingId === item.id}>{deletingId === item.id ? <span className="row-delete-loading">Deleting...</span> : <Trash2 size={15} />}</button>{item.status !== 'archived' && <button type="button" onClick={() => archive(item)} title="Archive" disabled={archivingId === item.id || deletingId === item.id}><Archive size={16} /></button>}</div></article>)}</div>
+            : items.length ? <div className="package-table"><div className="package-table-head"><span>Package</span><span>Destination</span><span>Price</span><span>Duration</span><span>State</span><span>Actions</span></div>{items.map((item) => <article key={item.id}><div className="package-name"><img src={packageImage(item)} alt="" /><div><strong>{item.name}</strong><small>{item.category || '—'}</small></div></div><span className="package-destinations-cell">{formatPackageDestinationNames(item)}</span><strong>{item.price !== null && item.price !== undefined ? `₹${Number(item.price).toLocaleString('en-IN')}` : '₹—'}</strong><span>{item.duration_days || '—'} days</span><div className="package-state"><span className={`status ${item.status}`}>{item.status}</span>{item.is_featured && <small>Featured (#{item.featured_order ?? 0})</small>}{item.is_trending && <small className="package-trending-badge">Trending</small>}<small className="package-order-meta">Order #{item.sort_order ?? 0}</small></div><div className="row-actions"><Link to={`/packages/${item.slug}`} title="Preview" onClick={(event) => { event.preventDefault(); window.open(`/packages/${item.slug}`, '_blank') }}><Eye size={16} /></Link><Link to={`/admin/packages/${item.id}/edit`} title="Edit"><Settings size={16} /></Link><button type="button" className="row-delete-button" onClick={() => remove(item)} title={deletingId === item.id ? 'Deleting...' : 'Delete'} aria-label={deletingId === item.id ? `Deleting ${item.name}` : `Delete ${item.name}`} disabled={deletingId === item.id || archivingId === item.id}>{deletingId === item.id ? <span className="row-delete-loading">Deleting...</span> : <Trash2 size={15} />}</button>{item.status !== 'archived' && <button type="button" onClick={() => archive(item)} title="Archive" disabled={archivingId === item.id || deletingId === item.id}><Archive size={16} /></button>}</div></article>)}</div>
               : <div className="empty-state"><Package size={30} /><h3>{packages.length ? 'No packages found' : 'No packages yet'}</h3><p>{packages.length ? 'Try changing filters or add a package.' : 'Packages saved to Supabase will appear here.'}</p></div>}
       </section>
     </>
@@ -699,10 +741,16 @@ function PackageForm() {
           initialCover = packageData.coverImage
           initialGallery = packageData.galleryImages
           initialGalleryText = initialGallery.map((image) => image.secure_url).join('\n')
+          const loadedDestinationIds = Array.isArray(row.destination_ids) && row.destination_ids.length
+            ? row.destination_ids
+            : row.destination_id
+              ? [row.destination_id]
+              : []
           initialForm = {
             name: row.name || '',
             slug: row.slug || '',
-            destination_id: row.destination_id || '',
+            destination_id: loadedDestinationIds[0] || row.destination_id || '',
+            destination_ids: loadedDestinationIds,
             category: row.category || '',
             short_description: row.short_description || '',
             detailed_description: row.description || '',
@@ -743,7 +791,15 @@ function PackageForm() {
           console.error('Unable to read the saved package draft.', draftError)
         }
         const nextForm = restoredDraft
-          ? { ...initialForm, ...restoredDraft.form }
+          ? {
+              ...initialForm,
+              ...restoredDraft.form,
+              destination_ids: Array.isArray(restoredDraft.form.destination_ids) && restoredDraft.form.destination_ids.length
+                ? restoredDraft.form.destination_ids
+                : restoredDraft.form.destination_id
+                  ? [restoredDraft.form.destination_id]
+                  : initialForm.destination_ids,
+            }
           : initialForm
         const nextCover = restoredDraft?.coverImage ?? initialCover
         const nextGallery = Array.isArray(restoredDraft?.galleryImages)
@@ -807,6 +863,36 @@ function PackageForm() {
 
   function setValue(field, value) {
     setForm((current) => ({ ...current, [field]: value }))
+    setDirty(true)
+  }
+  function toggleDestination(destinationId) {
+    setForm((current) => {
+      const existing = Array.isArray(current.destination_ids) && current.destination_ids.length
+        ? current.destination_ids
+        : current.destination_id
+          ? [current.destination_id]
+          : []
+      const nextIds = existing.includes(destinationId)
+        ? existing.filter((value) => value !== destinationId)
+        : [...existing, destinationId]
+      return {
+        ...current,
+        destination_ids: nextIds,
+        destination_id: nextIds[0] || '',
+      }
+    })
+    setDirty(true)
+  }
+  function removeDestination(destinationId) {
+    setForm((current) => {
+      const existing = Array.isArray(current.destination_ids) ? current.destination_ids : []
+      const nextIds = existing.filter((value) => value !== destinationId)
+      return {
+        ...current,
+        destination_ids: nextIds,
+        destination_id: nextIds[0] || '',
+      }
+    })
     setDirty(true)
   }
   function setList(field, index, value) {
@@ -883,7 +969,13 @@ function PackageForm() {
     const next = {}
     if (!form.name.trim()) next.name = 'Package name is required.'
     else if (!slugifyPackage(id || savedPackageId ? form.slug : form.name)) next.name = 'Package name must produce a valid URL.'
-    if (!destinations.some((item) => item.id === form.destination_id)) next.destination_id = 'Select a valid destination.'
+    const selectedIds = Array.isArray(form.destination_ids) && form.destination_ids.length
+      ? form.destination_ids
+      : form.destination_id
+        ? [form.destination_id]
+        : []
+    const validSelectedIds = selectedIds.filter((destId) => destinations.some((item) => item.id === destId))
+    if (!validSelectedIds.length) next.destination_id = 'Select at least one valid destination.'
     if (form.price !== '' && (!Number.isFinite(Number(form.price)) || Number(form.price) < 0)) next.price = 'Enter a non-negative price.'
     if (!Number.isInteger(Number(form.duration_days)) || Number(form.duration_days) < 1) next.duration_days = 'Duration must be at least 1 day.'
     if (form.duration_nights !== '' && (!Number.isInteger(Number(form.duration_nights)) || Number(form.duration_nights) < 0)) next.duration_nights = 'Enter a valid number of nights.'
@@ -912,8 +1004,16 @@ function PackageForm() {
     setSaving(true)
     setSaveError('')
     try {
+      const selectedIds = (Array.isArray(form.destination_ids) && form.destination_ids.length
+        ? form.destination_ids
+        : form.destination_id
+          ? [form.destination_id]
+          : []
+      ).filter((destId) => destinations.some((item) => item.id === destId))
       const saved = await savePackageWithItinerary(id || savedPackageId || null, {
         ...form,
+        destination_id: selectedIds[0] || '',
+        destination_ids: selectedIds,
         slug: id || savedPackageId ? form.slug : slugifyPackage(form.name),
         name: form.name.trim(),
         price: form.price === '' ? null : Number(form.price),
@@ -1134,7 +1234,15 @@ function PackageForm() {
     return uploadingKind === 'gallery' ? 'Uploading gallery images…' : 'Upload JPG, PNG or WebP images up to 5 MB each.'
   }
 
-  const selectedDestination = destinations.find((item) => item.id === form.destination_id)
+  const selectedDestinationIds = Array.isArray(form.destination_ids) && form.destination_ids.length
+    ? form.destination_ids
+    : form.destination_id
+      ? [form.destination_id]
+      : []
+  const selectedDestinations = selectedDestinationIds
+    .map((destId) => destinations.find((item) => item.id === destId))
+    .filter(Boolean)
+  const selectedDestination = selectedDestinations[0] || null
   const coverSource = coverImage?.secure_url || packageImage({
     slug: form.slug,
     gallery_image_urls: form.gallery_image_urls,
@@ -1198,14 +1306,71 @@ function PackageForm() {
           {saveError && <div className="form-error" role="alert"><AlertCircle size={16} /><span>{saveError}</span></div>}
           {activeTab === 0 && <div className="form-section"><div className="form-section-heading"><span>01</span><div><h2>Basic information</h2><p>Core details shown in package listings.</p></div></div><div className="form-grid">
             <Field label="Package name" error={errors.name} className="span-2"><input required value={form.name} onChange={(event) => updateName(event.target.value)} placeholder="e.g. Kashmir, Slowly" /></Field>
-            <Field label="Destination" error={errors.destination_id}><select required value={form.destination_id} onChange={(event) => setValue('destination_id', event.target.value)}><option value="">Select destination</option>{destinations.map((item) => <option key={item.id} value={item.id}>{item.name}{item.is_published ? '' : ' (unpublished)'}</option>)}</select></Field>
+            <div className="admin-field span-2 destination-multiselect">
+              <span>Destinations <small className="field-label-meta">(select one or more)</small></span>
+              {selectedDestinations.length > 0 && (
+                <div className="destination-selected-chips" aria-label="Selected destinations">
+                  {selectedDestinations.map((item, index) => (
+                    <span className="destination-chip" key={item.id}>
+                      <span>{item.name}{item.is_published ? '' : ' (unpublished)'}</span>
+                      {index === 0 && <em className="destination-chip-primary">Primary</em>}
+                      <button
+                        type="button"
+                        onClick={() => removeDestination(item.id)}
+                        aria-label={`Remove ${item.name}`}
+                      >
+                        <X size={13} aria-hidden="true" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+              <div className="destination-option-grid" role="group" aria-label="Assign destinations">
+                {destinations.map((item) => {
+                  const checked = selectedDestinationIds.includes(item.id)
+                  return (
+                    <label
+                      key={item.id}
+                      className={checked ? 'destination-option-pill is-selected' : 'destination-option-pill'}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => toggleDestination(item.id)}
+                      />
+                      <span>{item.name}{item.is_published ? '' : ' (unpublished)'}</span>
+                      {checked && <Check size={14} aria-hidden="true" />}
+                    </label>
+                  )
+                })}
+              </div>
+              <small className="field-hint">The first selected destination is kept as the primary destination for backward compatibility.</small>
+              {errors.destination_id && <small className="field-error">{errors.destination_id}</small>}
+            </div>
             <Field label="Category"><input value={form.category} onChange={(event) => setValue('category', event.target.value)} placeholder="Mountains" /></Field>
             <Field label="Starting price" error={errors.price}><input type="number" min="0" step="any" value={form.price} onChange={(event) => setValue('price', event.target.value)} onWheel={(event) => event.currentTarget.blur()} placeholder="25000" /></Field>
             <Field label="Price basis"><select value={form.price_basis} onChange={(event) => setValue('price_basis', event.target.value)}><option>Per person</option><option>Per couple</option><option>Per group</option></select></Field>
             <Field label="Duration in days" error={errors.duration_days}><input type="number" min="1" step="1" required value={form.duration_days} onChange={(event) => setValue('duration_days', event.target.value)} onWheel={(event) => event.currentTarget.blur()} /></Field>
             <Field label="Duration in nights" error={errors.duration_nights}><input type="number" min="0" step="1" value={form.duration_nights} onChange={(event) => setValue('duration_nights', event.target.value)} onWheel={(event) => event.currentTarget.blur()} /></Field>
-            <Field label="Short description" className="span-2"><textarea rows="3" maxLength="240" value={form.short_description || ''} onChange={(event) => setValue('short_description', event.target.value)} /></Field>
-            <Field label="Detailed description" className="span-2"><textarea rows="6" value={form.detailed_description || ''} onChange={(event) => setValue('detailed_description', event.target.value)} /></Field>
+            <Field label="Short description" className="span-2">
+              <textarea
+                rows="3"
+                maxLength="240"
+                value={form.short_description || ''}
+                onChange={(event) => setValue('short_description', event.target.value)}
+                placeholder={'One highlight per line — e.g.\nVisit Key Monastery & Chicham Bridge\n5 Sunday departures with train included'}
+              />
+              <small className="field-hint">Each new line displays as a bullet point on the website. A single line displays normally.</small>
+            </Field>
+            <Field label="Detailed description" className="span-2">
+              <textarea
+                rows="6"
+                value={form.detailed_description || ''}
+                onChange={(event) => setValue('detailed_description', event.target.value)}
+                placeholder={'Enter one point per line — e.g.\nRoute: Sarahan · Tabo · Kaza · Kalpa\nIncludes stays, breakfast and dinner\nOptional upgrades available on request'}
+              />
+              <small className="field-hint">Each new line becomes a clean bullet point on the package detail page (leading -, •, or * markers are stripped automatically).</small>
+            </Field>
           </div>{destinations.length === 0 && <div className="form-error"><AlertCircle size={16} />Create a destination before adding packages.</div>}</div>}
           {activeTab === 1 && <div className="form-section"><div className="form-section-heading"><span>02</span><div><h2>Departure Schedule</h2><p>Choose flexible travel dates or publish scheduled group departures.</p></div></div>
             <div className="departure-type-options">
@@ -1254,7 +1419,7 @@ function PackageForm() {
             )}
           </div>
           </div>}
-          {activeTab === 5 && <div className="form-section"><div className="form-section-heading"><span>06</span><div><h2>Preview & publish</h2><p>Review the package and choose its publication status.</p></div></div><div className="package-preview"><img src={coverSource} alt="" /><div><span>{selectedDestination?.name || 'Destination'}</span><h3>{form.name || 'Untitled package'}</h3><p>{form.short_description || 'Add a short description.'}</p><div><strong>{form.price !== '' && form.price !== null ? `₹${Number(form.price).toLocaleString('en-IN')}` : '₹—'}</strong><small>{form.duration_days || '—'} days / {form.duration_nights === '' ? '—' : form.duration_nights} nights</small></div></div></div><div className="publish-options"><label className="check-row"><input type="checkbox" checked={!!form.is_featured} onChange={(event) => setValue('is_featured', event.target.checked)} /><span><strong>Featured package</strong><small>Only published packages with published destinations are eligible for public display.</small></span></label><label className="check-row"><input type="checkbox" checked={!!form.is_trending} onChange={(event) => setValue('is_trending', event.target.checked)} /><span><strong>Trending package</strong><small>Highlight this published package on the homepage hero.</small></span></label><Field label="Publication status"><select value={form.status} onChange={(event) => setValue('status', event.target.value)}><option value="draft">Draft / Unpublished</option><option value="published">Published</option><option value="archived">Archived</option></select></Field><Field label="Sort order (Packages page)"><input type="number" step="1" value={form.sort_order ?? 0} onChange={(event) => setValue('sort_order', event.target.value)} /></Field><Field label="Featured order (Homepage)"><input type="number" step="1" value={form.featured_order ?? 0} onChange={(event) => setValue('featured_order', event.target.value)} /></Field></div></div>}
+          {activeTab === 5 && <div className="form-section"><div className="form-section-heading"><span>06</span><div><h2>Preview & publish</h2><p>Review the package and choose its publication status.</p></div></div><div className="package-preview"><img src={coverSource} alt="" /><div><span>{selectedDestinations.length ? selectedDestinations.map((item) => item.name).join(', ') : 'Destination'}</span><h3>{form.name || 'Untitled package'}</h3>{renderAdminDescriptionPreview(form.short_description)}<div><strong>{form.price !== '' && form.price !== null ? `₹${Number(form.price).toLocaleString('en-IN')}` : '₹—'}</strong><small>{form.duration_days || '—'} days / {form.duration_nights === '' ? '—' : form.duration_nights} nights</small></div></div></div><div className="publish-options"><label className="check-row"><input type="checkbox" checked={!!form.is_featured} onChange={(event) => setValue('is_featured', event.target.checked)} /><span><strong>Featured package</strong><small>Only published packages with published destinations are eligible for public display.</small></span></label><label className="check-row"><input type="checkbox" checked={!!form.is_trending} onChange={(event) => setValue('is_trending', event.target.checked)} /><span><strong>Trending package</strong><small>Highlight this published package on the homepage hero.</small></span></label><Field label="Publication status"><select value={form.status} onChange={(event) => setValue('status', event.target.value)}><option value="draft">Draft / Unpublished</option><option value="published">Published</option><option value="archived">Archived</option></select></Field><Field label="Sort order (Packages page)"><input type="number" step="1" value={form.sort_order ?? 0} onChange={(event) => setValue('sort_order', event.target.value)} /></Field><Field label="Featured order (Homepage)"><input type="number" step="1" value={form.featured_order ?? 0} onChange={(event) => setValue('featured_order', event.target.value)} /></Field></div></div>}
           <div className="form-navigation"><button type="button" className="admin-secondary" disabled={activeTab === 0 || saving || uploading || pdfUploading} onClick={() => setActiveTab((value) => value - 1)}><ChevronLeft size={16} />Back</button>{activeTab < tabs.length - 1 ? <button type="button" className="admin-primary" disabled={uploading || pdfUploading} onClick={() => setActiveTab((value) => value + 1)}>Continue<ArrowRight size={16} /></button> : <button type="button" className="admin-primary" onClick={save} disabled={saving || uploading || pdfUploading}>{saving ? 'Saving…' : uploading || pdfUploading ? 'Uploading…' : <><Check size={16} />Save package</>}</button>}</div>
         </section>
       </div>
