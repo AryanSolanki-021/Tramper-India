@@ -1035,7 +1035,9 @@ body { overflow-x: clip; }
 .package-hero-facts { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-top: 14px; color: rgba(255,255,255,.94); font-size: 13px; }
 .package-hero-facts > span { display: inline-flex; align-items: center; gap: 8px; }
 .package-hero-facts svg { flex: 0 0 auto; color: #ffbf8f; }
-.package-hero-cta { min-height: 46px; margin-top: 16px; padding-inline: 20px; text-decoration: none; }
+.package-hero-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 16px; margin-top: 14px; }
+.package-hero-actions .package-reviews-badge { margin-top: 0; }
+.package-hero-cta { min-height: 46px; margin-top: 0; padding-inline: 20px; text-decoration: none; }
 .package-hero-cta:hover { transform: translateY(-2px); }
 @keyframes package-detail-intro {
   from { opacity: 0; transform: translateY(12px); }
@@ -1115,7 +1117,8 @@ body { overflow-x: clip; }
   .package-detail-hero h1 { max-width: 15ch; font-size: clamp(30px, 8.5vw, 44px); line-height: 1.02; overflow-wrap: normal; }
   .package-detail-hero p { max-width: 45ch; font-size: 13px; }
   .package-hero-facts { display: grid; gap: 8px; margin-top: 12px; font-size: 12px; }
-  .package-hero-cta { width: fit-content; min-height: 44px; margin-top: 14px; }
+  .package-hero-actions { gap: 14px 16px; }
+  .package-hero-cta { width: fit-content; min-height: 44px; }
   .package-overview-layout { grid-template-columns: minmax(0, 1fr); gap: 20px; }
   .package-about-copy h2 { font-size: 28px; }
   .package-about-copy > p { font-size: 14px; line-height: 1.7; }

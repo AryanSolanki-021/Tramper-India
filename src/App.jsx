@@ -1569,8 +1569,10 @@ function PackageDetailsPage() {
             <div className="package-hero-facts">
               <span><CalendarDays size={16} aria-hidden="true" />{durationLabel}</span>
             </div>
-            <GoogleRatingBadge />
-            <Link className="button package-hero-cta" to="/contact" state={{ enquiry: enquiryState }}>Enquire now <ArrowRight size={16} /></Link>
+            <div className="package-hero-actions">
+              <GoogleRatingBadge />
+              <Link className="button package-hero-cta" to="/contact" state={{ enquiry: enquiryState }}>Enquire now <ArrowRight size={16} /></Link>
+            </div>
           </div>
         </section>
         {item.galleryImages.length > 0 && <section className="section package-gallery-section"><div className="container"><SectionHeading eyebrow="IN PICTURES" title={<>Journey <em>Gallery</em></>} /><div className="package-detail-gallery">{item.galleryImages.map((photo) => <img key={photo.cloudinary_public_id || photo.secure_url} src={optimizeCloudinaryUrl(photo.secure_url, 800)} alt={photo.alt_text || item.name} width="800" height="600" loading="lazy" decoding="async" />)}</div></div></section>}
