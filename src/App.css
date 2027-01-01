@@ -835,6 +835,7 @@ body { overflow-x: clip; }
   height: auto;
   object-fit: contain;
 }
+.admin-loading { display: grid; min-height: 100vh; place-items: center; color: var(--ink); background: var(--bg); font-size: 14px; }
 .navbar-logo:focus-visible { outline: 2px solid var(--orange); outline-offset: 3px; border-radius: 6px; }
 @media (max-width: 680px) {
   .header-inner { gap: 8px; }

@@ -16,7 +16,7 @@ import {
   validateHeroVideoFile,
   validateHeroVideoMetadata,
   verifyExistingHeroVideo,
-} from './heroMediaService'
+} from '../admin/data/heroMediaService'
 
 describe('hero media service', () => {
   beforeEach(() => {

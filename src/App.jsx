@@ -231,7 +231,7 @@ function NavbarLogo() {
       to="/"
       aria-label="TRAMPER India — Go Somewhere New"
     >
-      <img className="navbar-logo-image" src={horizontalLogo} alt="TRAMPER India — Go Somewhere New" width="866" height="288" decoding="async" />
+      <img className="navbar-logo-image" src={horizontalLogo} alt="TRAMPER India — Go Somewhere New" width="384" height="128" decoding="async" />
     </Link>
   )
 }
@@ -2293,7 +2293,7 @@ function AppRoutes() {
   return <PackageActionContext.Provider value={setPackageAction}>
     <PageMetadata />
     <Routes>
-    <Route path="/admin/*" element={<Suspense fallback={null}><AdminApp /></Suspense>} />
+    <Route path="/admin/*" element={<Suspense fallback={<main className="admin-loading" role="status">Loading admin…</main>}><AdminApp /></Suspense>} />
     <Route path="/" element={<Home />} />
     <Route path="/packages" element={<PackagesPage />} />
     <Route path="/packages/:slug" element={<PackageDetailsPage />} />

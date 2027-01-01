@@ -54,13 +54,15 @@ import {
 } from './data/galleryService'
 import {
   DEFAULT_HERO_IMAGE_URL,
-  fetchAdminHeroMedia,
   fetchPublishedHeroMedia,
   heroMediaErrorMessage,
+} from '../services/heroMediaService'
+import {
+  fetchAdminHeroMedia,
   retireHeroVideo,
   saveHeroMedia,
   uploadHeroVideo,
-} from '../services/heroMediaService'
+} from './data/heroMediaService'
 import {
   DEFAULT_COMPANY_SETTINGS,
   CompanySettingsValidationError,
