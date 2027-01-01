@@ -94,6 +94,61 @@ const currentYear = new Date().getFullYear()
 const THEME_STORAGE_KEY = 'tramper-theme'
 const PackageActionContext = createContext(null)
 
+function updatePageMetadata({ title, description, image, url }) {
+  document.title = title
+  const metadata = [
+    ['name', 'description', description],
+    ['property', 'og:title', title],
+    ['property', 'og:description', description],
+    ['property', 'og:image', new URL(image, window.location.origin).href],
+    ['property', 'og:url', url],
+    ['property', 'og:type', 'website'],
+  ]
+  metadata.forEach(([attribute, name, content]) => {
+    let tag = document.head.querySelector(`meta[${attribute}="${name}"]`)
+    if (!tag) {
+      tag = document.createElement('meta')
+      tag.setAttribute(attribute, name)
+      document.head.appendChild(tag)
+    }
+    tag.setAttribute('content', content)
+  })
+}
+
+function PageMetadata() {
+  const location = useLocation()
+  useEffect(() => {
+    const path = location.pathname
+    const isFixedDepartures = path === '/packages' && new URLSearchParams(location.search).get('type') === 'fixed'
+    let page = {
+      title: 'TRAMPER India | Go Somewhere New',
+      description: 'Discover extraordinary destinations, thoughtful travel packages and upcoming group departures with TRAMPER India.',
+      image: DEFAULT_HERO_IMAGE_URL,
+    }
+    if (path === '/') {
+      page = {
+        title: 'TRAMPER India | Go Somewhere New',
+        description: 'Discover extraordinary destinations, unforgettable journeys and adventures worth remembering with TRAMPER India.',
+        image: DEFAULT_HERO_IMAGE_URL,
+      }
+    } else if (path === '/packages') {
+      page = isFixedDepartures
+        ? { title: 'Fixed Departures | TRAMPER India', description: 'Explore upcoming fixed-departure group trips across India with dates and package rates.', image: DEFAULT_HERO_IMAGE_URL }
+        : { title: 'Travel Packages | TRAMPER India', description: 'Explore thoughtfully selected travel packages across India with TRAMPER India.', image: DEFAULT_HERO_IMAGE_URL }
+    } else if (path === '/destinations' || path.startsWith('/destinations/')) {
+      page = { title: 'Destinations | TRAMPER India', description: 'Explore destinations selected for landscapes, culture and unforgettable journeys.', image: DEFAULT_HERO_IMAGE_URL }
+    } else if (path === '/gallery') {
+      page = { title: 'Travel Gallery | TRAMPER India', description: 'Explore travel moments and journeys from the TRAMPER India community.', image: DEFAULT_HERO_IMAGE_URL }
+    } else if (path === '/contact') {
+      page = { title: 'Contact TRAMPER India', description: 'Get in touch with TRAMPER India to plan your next journey or ask about a travel package.', image: DEFAULT_HERO_IMAGE_URL }
+    } else if (path.startsWith('/packages/')) {
+      page = { title: 'Travel Package | TRAMPER India', description: 'Explore package details, itinerary, stays and departure dates with TRAMPER India.', image: DEFAULT_HERO_IMAGE_URL }
+    }
+    updatePageMetadata({ ...page, url: new URL(`${path}${location.search}`, window.location.origin).href })
+  }, [location.pathname, location.search])
+  return null
+}
+
 function getInitialTheme() {
   if (typeof document !== 'undefined') {
     const current = document.documentElement.getAttribute('data-theme')
@@ -227,6 +282,7 @@ function MobileActionBar({ packageAction }) {
 function Header() {
   const { settings } = usePublicCompanySettings()
   const { theme, toggleTheme } = useTheme()
+  const location = useLocation()
   const [menuOpen, setMenuOpen] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
   const [query, setQuery] = useState('')
@@ -306,6 +362,12 @@ function Header() {
               key={item.href}
               to={item.href}
               end={item.href === '/'}
+              className={({ isActive }) => {
+                if (item.href.includes('?type=fixed')) {
+                  return isActive && new URLSearchParams(location.search).get('type') === 'fixed' ? 'active' : undefined
+                }
+                return isActive ? 'active' : undefined
+              }}
               onClick={() => setMenuOpen(false)}
             >
               {item.label}
@@ -739,6 +801,63 @@ function Benefits() {
   }, { scope: sectionRef })
 
   return <section className="section benefits-section" ref={sectionRef}><div className="container"><SectionHeading eyebrow="WHY TRAMPER" title={<>Why Travel With <em>TRAMPER?</em></>} copy="Thoughtful journeys, personal assistance and experiences worth remembering." /><div className="benefit-grid">{benefits.map(([Icon, title, copy]) => <article className="benefit-card" key={title}><span className="benefit-icon"><Icon size={25} strokeWidth={1.7} /></span><div className="benefit-copy"><h3>{title}</h3><p>{copy}</p></div></article>)}</div></div></section>
+}
+
+function FixedDeparturesHighlight() {
+  const [packages, setPackages] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    let active = true
+    getPublishedPackages()
+      .then((items) => {
+        if (!active) return
+        const upcoming = items
+          .filter((item) => item.departureType === 'fixed' && item.nearestDepartureDate)
+          .sort((left, right) => left.nearestDepartureDate.localeCompare(right.nearestDepartureDate))
+          .slice(0, 3)
+        setPackages(upcoming)
+      })
+      .catch(() => {
+        if (active) setError('Upcoming fixed departures could not be loaded.')
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+    return () => { active = false }
+  }, [])
+
+  return (
+    <section className="fixed-departures-highlight" aria-labelledby="fixed-departures-title">
+      <div className="container">
+        <div className="fixed-departures-heading">
+          <div>
+            <span className="eyebrow">TRAVEL TOGETHER</span>
+            <h2 id="fixed-departures-title">Upcoming <em>Group Trips</em></h2>
+          </div>
+          <Link to="/packages?type=fixed">All fixed departures <ArrowRight size={15} aria-hidden="true" /></Link>
+        </div>
+        {loading ? <p className="fixed-departures-status" role="status">Loading upcoming group trips…</p>
+          : error ? <p className="fixed-departures-status" role="alert">{error}</p>
+            : packages.length
+              ? <div className="fixed-departures-list">{packages.map((item) => {
+                const nextDeparture = item.upcomingDepartures[0]?.departure_date || item.nearestDepartureDate
+                const price = item.startingPrice === 'Call for price' || item.startingPrice === 'Dates to be announced'
+                  ? 'Call for price'
+                  : item.startingPrice
+                return (
+                  <Link className="fixed-departure-highlight-card" to={`/packages/${item.slug}`} key={item.id}>
+                    <span className="fixed-departure-highlight-name">{item.name}</span>
+                    <span className="fixed-departure-highlight-date"><CalendarDays size={14} aria-hidden="true" />{formatDepartureDate(nextDeparture)}</span>
+                    <strong>{price}</strong>
+                  </Link>
+                )
+              })}</div>
+              : <p className="fixed-departures-status" role="status">New group departure dates will be announced soon.</p>}
+      </div>
+    </section>
+  )
 }
 
 function getDestinationCardContent(item) {
@@ -1194,7 +1313,7 @@ function Home() {
     }
   }, [location.hash, location.key, location.pathname])
 
-  return <><Header /><main><Hero /><FeaturedPackages /><Benefits /><Destinations /><AboutPreview /><Gallery /><Testimonials /><Enquiry /></main><Footer /></>
+  return <><Header /><main><Hero /><FixedDeparturesHighlight /><FeaturedPackages /><Benefits /><Destinations /><AboutPreview /><Gallery /><Testimonials /><Enquiry /></main><Footer /></>
 }
 
 function StarterPage({ title, eyebrow, copy }) {
@@ -1354,13 +1473,28 @@ function PublicStatusPage({ eyebrow, title, copy, onRetry, role = 'status', load
   )
 }
 
+function getPackageStartingPriceAmount(item) {
+  if (item.price !== null && item.price !== undefined && item.price !== '') {
+    const amount = Number(item.price)
+    if (Number.isFinite(amount)) return amount
+  }
+  const displayedAmount = String(item.startingPrice || '').replace(/[^\d.]/g, '')
+  if (!displayedAmount) return null
+  const amount = Number(displayedAmount)
+  return Number.isFinite(amount) ? amount : null
+}
+
 function PackagesPage() {
   const [packageRecords, setPackageRecords] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
-  const [searchParams] = useSearchParams()
+  const [searchParams, setSearchParams] = useSearchParams()
   const search = (searchParams.get('search') || '').trim().toLocaleLowerCase()
+  const destinationFilter = searchParams.get('destination') || ''
+  const daysFilter = searchParams.get('days') || ''
+  const priceFilter = searchParams.get('price') || ''
+  const fixedOnly = searchParams.get('type') === 'fixed'
 
   useEffect(() => {
     let active = true
@@ -1386,14 +1520,43 @@ function PackagesPage() {
     setAttempt((value) => value + 1)
   }
 
-  const visiblePackages = packageRecords.filter((item) => (
-    [
+  const destinationOptions = [...new Set(packageRecords.flatMap((item) => (
+    getPackageDestinationEntries(item).map((destination) => destination.name).filter(Boolean)
+  )))].sort((left, right) => left.localeCompare(right))
+  const visiblePackages = packageRecords.filter((item) => {
+    const matchesSearch = [
       item.name,
       item.destination,
       ...(item.destinationNames || []),
       item.category,
     ].some((value) => value?.toLocaleLowerCase().includes(search))
-  ))
+    const matchesDestination = !destinationFilter
+      || getPackageDestinationEntries(item).some((destination) => destination.name === destinationFilter)
+    const days = Number(item.durationDays)
+    const matchesDays = !daysFilter
+      || (daysFilter === '1-3' && days >= 1 && days <= 3)
+      || (daysFilter === '4-6' && days >= 4 && days <= 6)
+      || (daysFilter === '7+' && days >= 7)
+    const amount = getPackageStartingPriceAmount(item)
+    const matchesPrice = !priceFilter
+      || (priceFilter === 'under-10000' && amount !== null && amount < 10000)
+      || (priceFilter === '10000-20000' && amount !== null && amount >= 10000 && amount < 20000)
+      || (priceFilter === '20000-plus' && amount !== null && amount >= 20000)
+      || (priceFilter === 'call' && amount === null)
+    return matchesSearch && matchesDestination && matchesDays && matchesPrice
+      && (!fixedOnly || item.departureType === 'fixed')
+  }).sort((left, right) => {
+    const leftIsPricedFixed = left.departureType === 'fixed' && getPackageStartingPriceAmount(left) !== null
+    const rightIsPricedFixed = right.departureType === 'fixed' && getPackageStartingPriceAmount(right) !== null
+    return Number(rightIsPricedFixed) - Number(leftIsPricedFixed)
+  })
+
+  function updateFilter(key, value) {
+    const nextParams = new URLSearchParams(searchParams)
+    if (value) nextParams.set(key, value)
+    else nextParams.delete(key)
+    setSearchParams(nextParams)
+  }
 
   return (
     <>
@@ -1401,10 +1564,39 @@ function PackagesPage() {
       <main className="catalog-page">
         <section className="catalog-hero"><div className="container"><span className="eyebrow">TRAMPER COLLECTION</span><h1>Explore <em>Our Packages</em></h1><p>Find a journey shaped around the place you want to discover.</p></div></section>
         <section className="section catalog-section"><div className="container">
+          <div className="package-filter-toolbar" aria-label="Filter packages">
+            <label>
+              <span>Destination</span>
+              <select value={destinationFilter} onChange={(event) => updateFilter('destination', event.target.value)}>
+                <option value="">All destinations</option>
+                {destinationOptions.map((destination) => <option value={destination} key={destination}>{destination}</option>)}
+              </select>
+            </label>
+            <label>
+              <span>Days</span>
+              <select value={daysFilter} onChange={(event) => updateFilter('days', event.target.value)}>
+                <option value="">All durations</option>
+                <option value="1-3">1–3 days</option>
+                <option value="4-6">4–6 days</option>
+                <option value="7+">7+ days</option>
+              </select>
+            </label>
+            <label>
+              <span>Price</span>
+              <select value={priceFilter} onChange={(event) => updateFilter('price', event.target.value)}>
+                <option value="">All prices</option>
+                <option value="under-10000">Under ₹10k</option>
+                <option value="10000-20000">₹10k–₹20k</option>
+                <option value="20000-plus">₹20k+</option>
+                <option value="call">Call for price</option>
+              </select>
+            </label>
+            {fixedOnly && <span className="fixed-filter-indicator">Fixed departures</span>}
+          </div>
           {loading ? <p className="empty-content" role="status">Loading published packages…</p>
             : error ? <p className="empty-content" role="alert">{error} <button type="button" className="text-link" onClick={retry}>Retry</button></p>
               : visiblePackages.length ? <div className="catalog-grid">{visiblePackages.map((item) => <PackageCard key={item.id} item={item} />)}</div>
-                : <p className="empty-content" role="status">{search ? 'No published packages match your search.' : 'No published packages are currently available.'}</p>}
+                : <p className="empty-content" role="status">{search || destinationFilter || daysFilter || priceFilter || fixedOnly ? 'No packages match these filters.' : 'No published packages are currently available.'}</p>}
         </div></section>
       </main>
       <Footer />
@@ -1475,6 +1667,16 @@ function PackageDetailsPage() {
     setMobilePackage?.(packageAction)
     return () => setMobilePackage?.(null)
   }, [error, item, loadedSlug, loading, setMobilePackage, slug])
+
+  useEffect(() => {
+    if (!item || item.slug !== slug || loadedSlug !== slug || loading || error) return
+    updatePageMetadata({
+      title: `${item.name} | TRAMPER India`,
+      description: item.shortDescription || `Explore the itinerary, stays, pricing and departures for ${item.name} with TRAMPER India.`,
+      image: packageImageSource(item) || DEFAULT_HERO_IMAGE_URL,
+      url: window.location.href,
+    })
+  }, [error, item, loadedSlug, loading, slug])
 
   useEffect(() => {
     if (!item || !item.destinationId || loadedSlug !== slug || loading || error) {
@@ -1810,6 +2012,17 @@ function DestinationDetailPage() {
     return () => { active = false }
   }, [slug, attempt])
 
+  useEffect(() => {
+    if (!destination || destination.slug !== slug || loadedSlug !== slug || loading || error) return
+    const fallback = destinationImageFallbacks.find((entry) => entry.name.toLocaleLowerCase() === destination.name.toLocaleLowerCase())
+    updatePageMetadata({
+      title: `${destination.name} | Destinations | TRAMPER India`,
+      description: destination.description || fallback?.tagline || `Explore travel packages and journeys in ${destination.name} with TRAMPER India.`,
+      image: destination.image || fallback?.image || DEFAULT_HERO_IMAGE_URL,
+      url: window.location.href,
+    })
+  }, [destination, error, loadedSlug, loading, slug])
+
   function retry() {
     setLoading(true)
     setError('')
@@ -1973,6 +2186,7 @@ function PrivacyNoticePage() {
 function AppRoutes() {
   const [packageAction, setPackageAction] = useState(null)
   return <PackageActionContext.Provider value={setPackageAction}>
+    <PageMetadata />
     <Routes>
     <Route path="/admin/*" element={<Suspense fallback={null}><AdminApp /></Suspense>} />
     <Route path="/" element={<Home />} />

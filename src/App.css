@@ -154,6 +154,19 @@ html { scroll-behavior: smooth; }
 .section-heading h2 { margin: 13px 0 14px; font-family: var(--heading); font-size: clamp(38px, 5vw, 64px); line-height: 1.03; letter-spacing: -0.055em; }
 .section-heading p { max-width: 540px; color: var(--muted); font-size: 14px; line-height: 1.75; }
 
+.fixed-departures-highlight { padding: 28px 0; border-bottom: 1px solid var(--line); background: var(--bg-elevated); }
+.fixed-departures-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; margin-bottom: 14px; }
+.fixed-departures-heading h2 { margin: 5px 0 0; color: var(--ink); font-size: clamp(22px, 3vw, 30px); line-height: 1.1; }
+.fixed-departures-heading h2 em { color: var(--orange-text); font-style: normal; }
+.fixed-departures-heading > a { display: inline-flex; align-items: center; gap: 6px; color: var(--orange-text); font-size: 11px; font-weight: 700; text-decoration: none; white-space: nowrap; }
+.fixed-departures-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.fixed-departure-highlight-card { display: grid; min-width: 0; grid-template-columns: minmax(0, 1fr) auto; gap: 7px 12px; border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; background: var(--surface); color: var(--ink); text-decoration: none; transition: border-color 160ms ease, transform 160ms ease; }
+.fixed-departure-highlight-card:hover { border-color: var(--orange); transform: translateY(-2px); }
+.fixed-departure-highlight-name { overflow: hidden; font-family: var(--heading); font-size: 14px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+.fixed-departure-highlight-date { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); font-size: 11px; }
+.fixed-departure-highlight-card > strong { grid-column: 2; grid-row: 1 / span 2; align-self: center; color: var(--orange-text); font-size: 13px; white-space: nowrap; }
+.fixed-departures-status { margin: 0; color: var(--muted); font-size: 12px; }
+
 .package-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px; }
 .package-card { display: flex; flex-direction: column; width: 100%; height: 100%; overflow: hidden; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); box-shadow: var(--shadow-card); transition: transform 180ms ease, box-shadow 180ms ease, background 180ms ease, border-color 180ms ease; }
 .package-card:hover { transform: translateY(-5px); box-shadow: var(--shadow); }
@@ -652,6 +665,11 @@ body { overflow-x: clip; }
 .catalog-hero h1 em { color: var(--orange); font-style: normal; }
 .catalog-hero p { max-width: 640px; margin: 0; color: var(--muted); font-size: 14px; line-height: 1.6; }
 .catalog-section { padding: 32px 0 48px; }
+.package-filter-toolbar { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; margin-bottom: 20px; }
+.package-filter-toolbar label { display: grid; min-width: 150px; gap: 5px; color: var(--muted); font-size: 10px; font-weight: 700; }
+.package-filter-toolbar select { min-height: 40px; border: 1px solid var(--line); border-radius: 7px; padding: 0 30px 0 11px; background: var(--surface); color: var(--ink); font: inherit; font-size: 12px; }
+.package-filter-toolbar select:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
+.fixed-filter-indicator { border: 1px solid var(--orange); border-radius: 999px; padding: 10px 12px; color: var(--orange-text); font-size: 11px; font-weight: 700; }
 .catalog-grid, .destination-list-grid { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 18px; }
 .destination-list-grid { grid-template-columns: repeat(4, minmax(0,1fr)); }
 .destination-list-grid .destination-card { height: 390px; }
@@ -1813,4 +1831,18 @@ body { overflow-x: clip; }
 }
 @media (max-width: 680px) {
   .package-section-jump { top: 64px; }
+}
+@media (max-width: 680px) {
+  .fixed-departures-highlight { padding: 22px 0; }
+  .fixed-departures-heading { align-items: flex-start; flex-direction: column; gap: 10px; }
+  .fixed-departures-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .fixed-departure-highlight-card { grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 11px; }
+  .fixed-departure-highlight-card > strong { grid-column: auto; grid-row: auto; }
+  .package-filter-toolbar { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .package-filter-toolbar label { min-width: 0; }
+  .package-filter-toolbar select { width: 100%; }
+  .fixed-filter-indicator { justify-self: start; }
+}
+@media (max-width: 420px) {
+  .fixed-departures-list { grid-template-columns: minmax(0, 1fr); }
 }
