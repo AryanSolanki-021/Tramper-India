@@ -15,6 +15,7 @@ import {
   packageImageErrorMessage,
   savePackageImages,
   uploadPackageImage,
+  validatePackageItineraryImageFile,
   validatePackageImageFile,
 } from './packageImagesService'
 
@@ -31,6 +32,15 @@ describe('package image service', () => {
       .toThrow('no larger than 5 MB')
     await expect(uploadPackageImage({ type: 'image/gif', size: 10 })).rejects.toThrow('Unsupported image')
     expect(supabaseMock.functions.invoke).not.toHaveBeenCalled()
+  })
+
+  it('enforces the strict 512,000-byte itinerary photo limit without changing main image validation', () => {
+    expect(() => validatePackageItineraryImageFile({ type: 'image/jpeg', size: 512_000 })).not.toThrow()
+    expect(() => validatePackageItineraryImageFile({ type: 'image/jpeg', size: 512_001 }))
+      .toThrow('Itinerary photo must be 500 KB or smaller.')
+    expect(() => validatePackageItineraryImageFile({ type: 'image/gif', size: 10 }))
+      .toThrow('Unsupported image')
+    expect(() => validatePackageImageFile({ type: 'image/jpeg', size: 512_001 })).not.toThrow()
   })
 
   it('requires an authorized administrator before invoking the signing function', async () => {

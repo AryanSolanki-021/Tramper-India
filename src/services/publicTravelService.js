@@ -45,7 +45,7 @@ function isMissingRouteFieldsError(error) {
     && /\b(route|starting_locations)\b/i.test(error?.message || '')
 }
 const PACKAGE_IMAGE_COLUMNS = 'package_id, cloudinary_public_id, secure_url, alt_text, image_type, sort_order'
-const ITINERARY_COLUMNS = 'id, package_id, day_number, title, description, overnight_location'
+const ITINERARY_COLUMNS = 'id, package_id, day_number, title, description, overnight_location, image_url, highlights, stay, meals'
 
 function relatedDestination(value) {
   return Array.isArray(value) ? value[0] || null : value || null
@@ -186,10 +186,14 @@ function mapPackageRecord(record, imageRows = [], itinerary = [], batchRows = []
     nearestDepartureDate: upcomingDepartures[0]?.departure_date || null,
     itinerary: itinerary.map((day) => ({
       id: day.id,
-      dayNumber: day.day_number,
+      dayNumber: day.day_number ?? day.dayNumber,
       title: day.title || '',
       description: day.description || '',
-      overnightLocation: day.overnight_location || '',
+      overnightLocation: day.overnight_location || day.overnightLocation || '',
+      imageUrl: day.image_url || day.imageUrl || '',
+      highlights: day.highlights || '',
+      stay: day.stay || '',
+      meals: day.meals || '',
     })),
     featured: record.is_featured === true,
     published: record.status === 'published' && destination?.is_published === true,
@@ -345,6 +349,10 @@ export async function getPackageItinerary(packageId) {
     title: day.title || '',
     description: day.description || '',
     overnightLocation: day.overnight_location || '',
+    imageUrl: day.image_url || '',
+    highlights: day.highlights || '',
+    stay: day.stay || '',
+    meals: day.meals || '',
   }))
 }
 

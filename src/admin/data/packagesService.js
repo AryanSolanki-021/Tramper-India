@@ -205,7 +205,7 @@ export async function fetchPackageWithItinerary(id) {
   const [packageResult, itineraryResult, imageResult, batchResult, destinationLinkRows] = await Promise.all([
     packageQuery(),
     supabase.from('itinerary_days')
-      .select('id, package_id, day_number, title, description, overnight_location')
+      .select('id, package_id, day_number, title, description, overnight_location, image_url, highlights, stay, meals')
       .eq('package_id', id)
       .order('day_number', { ascending: true }),
     supabase.from('package_images')
@@ -383,6 +383,18 @@ export async function savePackageWithItinerary(packageId, input, itinerary, expe
     }
   }
 
+  const { error: itineraryDetailsError } = await supabase.rpc('save_admin_package_itinerary_details', {
+    p_package_id: data.package.id,
+    p_itinerary: itinerary.map((day, index) => ({
+      day_number: index + 1,
+      image_url: day.image_url?.trim() || null,
+      highlights: day.highlights?.trim() || null,
+      stay: day.stay?.trim() || null,
+      meals: day.meals?.trim() || null,
+    })),
+  })
+  if (itineraryDetailsError) throw itineraryDetailsError
+
   const { data: destinationsResult, error: destinationsError } = await supabase.rpc('save_admin_package_destinations', {
     p_package_id: data.package.id,
     p_destination_ids: destinationIds,
@@ -438,6 +450,9 @@ export function packageErrorMessage(error) {
     return `Supabase permission error: ${error.message}`
   }
   if (error?.code === 'PGRST202') {
+    if (/save_admin_package_itinerary_details/i.test(error?.message || '')) {
+      return 'Day-wise itinerary saving is not configured yet. Apply the day-wise itinerary SQL migration, then try again.'
+    }
     return 'Package saving is not configured yet. Apply the latest package-management SQL migrations, then try again.'
   }
   if (error?.code === '40001') return error.message

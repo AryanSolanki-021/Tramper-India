@@ -2,6 +2,7 @@ import { supabase } from '../../lib/supabase'
 import { verifyAdminAccess } from '../auth'
 
 export const MAX_PACKAGE_IMAGE_SIZE = 5 * 1024 * 1024
+export const MAX_PACKAGE_ITINERARY_IMAGE_SIZE = 512_000
 
 const ACCEPTED_IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp'])
 const PACKAGE_IMAGE_COLUMNS = 'package_id, cloudinary_public_id, secure_url, alt_text, image_type, sort_order'
@@ -19,6 +20,15 @@ export function validatePackageImageFile(file) {
   }
   if (file.size > MAX_PACKAGE_IMAGE_SIZE) {
     throw new Error('Image is too large. Choose a file no larger than 5 MB.')
+  }
+}
+
+export function validatePackageItineraryImageFile(file) {
+  if (!file || !ACCEPTED_IMAGE_TYPES.has(file.type)) {
+    throw new Error('Unsupported image. Choose a JPG, PNG or WebP file.')
+  }
+  if (file.size > MAX_PACKAGE_ITINERARY_IMAGE_SIZE) {
+    throw new Error('Itinerary photo must be 500 KB or smaller.')
   }
 }
 

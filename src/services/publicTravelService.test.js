@@ -213,7 +213,20 @@ describe('public travel service', () => {
     }
     const packageQuery = createQuery({ data: packageRow, error: null })
     const imageQuery = createQuery({ data: [], error: null })
-    const itineraryQuery = createQuery({ data: [], error: null })
+    const itineraryQuery = createQuery({
+      data: [{
+        id: 'day-one',
+        day_number: 1,
+        title: 'Arrival',
+        description: 'Arrive in Srinagar.',
+        overnight_location: 'Srinagar',
+        image_url: 'https://cdn.test/day-one.jpg',
+        highlights: 'Dal Lake\nOld city; Local market',
+        stay: 'Houseboat',
+        meals: 'Dinner',
+      }],
+      error: null,
+    })
     supabaseMock.from.mockImplementation((table) => {
       if (table === 'packages') return packageQuery
       if (table === 'package_images') return imageQuery
@@ -226,6 +239,17 @@ describe('public travel service', () => {
       exclusions: ['Flights. Airport taxes.'],
       notes: ['Carry valid photo identification.', 'Pack for changing weather.'],
       pricingTerms: packageRow.pricing_terms,
+      itinerary: [{
+        id: 'day-one',
+        dayNumber: 1,
+        title: 'Arrival',
+        description: 'Arrive in Srinagar.',
+        overnightLocation: 'Srinagar',
+        imageUrl: 'https://cdn.test/day-one.jpg',
+        highlights: 'Dal Lake\nOld city; Local market',
+        stay: 'Houseboat',
+        meals: 'Dinner',
+      }],
     }))
     expect(item).not.toHaveProperty('departures')
     expect(supabaseMock.from).not.toHaveBeenCalledWith('package_departures')

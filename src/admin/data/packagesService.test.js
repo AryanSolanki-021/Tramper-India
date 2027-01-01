@@ -82,6 +82,7 @@ describe('packages service', () => {
     expect(packageEq).toHaveBeenCalledWith('id', packageRow.id)
     expect(dayEq).toHaveBeenCalledWith('package_id', packageRow.id)
     expect(dayOrder).toHaveBeenCalledWith('day_number', { ascending: true })
+    expect(daySelect).toHaveBeenCalledWith('id, package_id, day_number, title, description, overnight_location, image_url, highlights, stay, meals')
     expect(imageEq).toHaveBeenCalledWith('package_id', packageRow.id)
   })
 
@@ -99,7 +100,14 @@ describe('packages service', () => {
       is_featured: true,
       price: '',
     }, [
-      { title: 'Arrival', description: 'Arrive in Srinagar.' },
+      {
+        title: 'Arrival',
+        description: 'Arrive in Srinagar.',
+        image_url: 'https://cdn.test/day-one.jpg',
+        highlights: 'Dal Lake\nOld city',
+        stay: 'Houseboat',
+        meals: 'Dinner',
+      },
       { title: 'Gulmarg', description: 'Travel to Gulmarg.' },
     ])).resolves.toEqual({
       ...saved,
@@ -121,6 +129,19 @@ describe('packages service', () => {
         { day_number: 2, title: 'Gulmarg', description: 'Travel to Gulmarg.', overnight_location: null },
       ],
     }))
+    expect(supabaseMock.rpc).toHaveBeenCalledWith('save_admin_package_itinerary_details', {
+      p_package_id: 'new-package-id',
+      p_itinerary: [
+        {
+          day_number: 1,
+          image_url: 'https://cdn.test/day-one.jpg',
+          highlights: 'Dal Lake\nOld city',
+          stay: 'Houseboat',
+          meals: 'Dinner',
+        },
+        { day_number: 2, image_url: null, highlights: null, stay: null, meals: null },
+      ],
+    })
   })
 
   it('omits incomplete draft batches from the database payload while preserving them in the editor', async () => {
@@ -211,5 +232,9 @@ describe('packages service', () => {
     expect(packageErrorMessage({ code: '23505', message: 'Itinerary day numbers must be unique' })).toContain('day numbers')
     expect(packageErrorMessage({ code: '42501', message: 'permission denied' })).toContain('permission denied')
     expect(packageErrorMessage({ code: 'PGRST202' })).toContain('SQL migration')
+    expect(packageErrorMessage({
+      code: 'PGRST202',
+      message: 'Could not find function save_admin_package_itinerary_details',
+    })).toContain('day-wise itinerary SQL migration')
   })
 })

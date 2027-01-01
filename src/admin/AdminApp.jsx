@@ -36,6 +36,7 @@ import {
   packageImageErrorMessage,
   savePackageImages,
   uploadPackageImage,
+  validatePackageItineraryImageFile,
   validatePackageImageFile,
 } from './data/packageImagesService'
 import {
@@ -77,7 +78,7 @@ function createBlankPackageForm() {
     name: '', slug: '', destination_id: '', destination_ids: [], category: '', route: '', starting_locations: '',
     short_description: '', detailed_description: '',
     price: '', price_basis: 'Per person', duration_days: '', duration_nights: '',
-    itinerary: [{ day: 1, title: '', description: '' }], cover_image_url: '', gallery_image_urls: [],
+    itinerary: [{ day: 1, title: '', description: '', image_url: '', highlights: '', stay: '', meals: '' }], cover_image_url: '', gallery_image_urls: [],
     inclusions: [''], exclusions: [''], notes: [''], pricing_terms: '', hotel_options: '',
     sort_order: 0, featured_order: 0, is_trending: false, itinerary_pdf_url: '',
     is_featured: false, status: 'draft', departure_type: 'flexible', batches: [],
@@ -708,6 +709,8 @@ function PackageForm() {
   const [saving, setSaving] = useState(false)
   const [uploading, setUploading] = useState(false)
   const [uploadingKind, setUploadingKind] = useState('')
+  const [dayPhotoUploading, setDayPhotoUploading] = useState(null)
+  const [dayPhotoErrors, setDayPhotoErrors] = useState({})
   const [imageUploadNotice, setImageUploadNotice] = useState('')
   const [pdfUploading, setPdfUploading] = useState(false)
   const [pdfUploadError, setPdfUploadError] = useState('')
@@ -721,6 +724,7 @@ function PackageForm() {
   const [draftReadyKey, setDraftReadyKey] = useState(null)
   const draftStorageKey = `admin-package-draft:${id || 'new'}`
   const imageRefsByUrl = useRef(new Map())
+  const dayPhotoUploadUrls = useRef(new Set())
   const uploadingRef = useRef(false)
 
   useEffect(() => {
@@ -733,6 +737,9 @@ function PackageForm() {
       setExpectedUpdatedAt(null)
       setCoverImage(null)
       setGalleryImages([])
+      dayPhotoUploadUrls.current = new Set()
+      setDayPhotoUploading(null)
+      setDayPhotoErrors({})
       setImageUploadNotice('')
       imageRefsByUrl.current = new Map()
       try {
@@ -777,6 +784,10 @@ function PackageForm() {
               title: day.title || '',
               description: day.description || '',
               overnight_location: day.overnight_location || '',
+              image_url: day.image_url || '',
+              highlights: day.highlights || '',
+              stay: day.stay || day.overnight_location || '',
+              meals: day.meals || '',
             })),
             cover_image_url: initialCover?.secure_url || '',
             gallery_image_urls: initialGallery.map((image) => image.secure_url),
@@ -878,6 +889,15 @@ function PackageForm() {
     setForm((current) => ({ ...current, [field]: value }))
     setDirty(true)
   }
+  function updateDayStay(index, value) {
+    setForm((current) => ({
+      ...current,
+      itinerary: current.itinerary.map((day, dayIndex) => dayIndex === index
+        ? { ...day, stay: value, overnight_location: value }
+        : day),
+    }))
+    setDirty(true)
+  }
   function toggleDestination(destinationId) {
     setForm((current) => {
       const existing = Array.isArray(current.destination_ids) && current.destination_ids.length
@@ -935,6 +955,29 @@ function PackageForm() {
     }))
     setDirty(true)
   }
+  async function chooseDayPhoto(index, event) {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) return
+    try {
+      validatePackageItineraryImageFile(file)
+    } catch (uploadError) {
+      setDayPhotoErrors((current) => ({ ...current, [index]: packageImageErrorMessage(uploadError) }))
+      return
+    }
+
+    setDayPhotoErrors((current) => ({ ...current, [index]: '' }))
+    setDayPhotoUploading(index)
+    try {
+      const uploaded = await uploadPackageImage(file)
+      dayPhotoUploadUrls.current.add(uploaded.secure_url)
+      updateDay(index, 'image_url', uploaded.secure_url)
+    } catch (uploadError) {
+      setDayPhotoErrors((current) => ({ ...current, [index]: packageImageErrorMessage(uploadError) }))
+    } finally {
+      setDayPhotoUploading(null)
+    }
+  }
   function moveDay(index, offset) {
     setForm((current) => {
       const itinerary = [...current.itinerary]
@@ -943,14 +986,27 @@ function PackageForm() {
       ;[itinerary[index], itinerary[target]] = [itinerary[target], itinerary[index]]
       return { ...current, itinerary: itinerary.map((day, dayIndex) => ({ ...day, day: dayIndex + 1 })) }
     })
+    setDayPhotoErrors({})
     setDirty(true)
   }
   function addDay() {
-    setForm((current) => ({ ...current, itinerary: [...current.itinerary, { day: current.itinerary.length + 1, title: '', description: '' }] }))
+    setForm((current) => ({
+      ...current,
+      itinerary: [...current.itinerary, {
+        day: current.itinerary.length + 1,
+        title: '',
+        description: '',
+        image_url: '',
+        highlights: '',
+        stay: '',
+        meals: '',
+      }],
+    }))
     setDirty(true)
   }
   function removeDay(index) {
     setForm((current) => ({ ...current, itinerary: current.itinerary.filter((_, dayIndex) => dayIndex !== index).map((day, dayIndex) => ({ ...day, day: dayIndex + 1 })) }))
+    setDayPhotoErrors({})
     setDirty(true)
   }
   function updateBatch(index, field, value) {
@@ -1012,7 +1068,7 @@ function PackageForm() {
   }
 
   async function save() {
-    if (uploadingRef.current || uploading) return
+    if (uploadingRef.current || uploading || dayPhotoUploading !== null) return
     if (!validate()) return
     setSaving(true)
     setSaveError('')
@@ -1038,6 +1094,7 @@ function PackageForm() {
         gallery_image_urls: form.gallery_image_urls.map((item) => item.trim()).filter(Boolean),
       }, form.itinerary, expectedUpdatedAt)
       const packageId = saved.package.id
+      dayPhotoUploadUrls.current = new Set()
       setSavedPackageId(packageId)
       setExpectedUpdatedAt(saved.package.updated_at || expectedUpdatedAt)
       try {
@@ -1063,7 +1120,11 @@ function PackageForm() {
 
   function handleLeave(next) {
     if (dirty && next === '/admin/packages') {
-      const hasUploadedAssets = Boolean(coverImage?.cloudinary_public_id || galleryImages.some((image) => image.cloudinary_public_id))
+      const hasUploadedAssets = Boolean(
+        coverImage?.cloudinary_public_id
+        || galleryImages.some((image) => image.cloudinary_public_id)
+        || form.itinerary.some((day) => dayPhotoUploadUrls.current.has(day.image_url)),
+      )
       const message = hasUploadedAssets
         ? 'Discard unsaved changes? Uploaded Cloudinary assets will remain in Cloudinary without a package association.'
         : 'Discard unsaved changes?'
@@ -1312,9 +1373,9 @@ function PackageForm() {
   })()
 
   return (
-    <><div className="form-titlebar"><Link to="/admin/packages" onClick={(event) => { if (uploading || pdfUploading || !handleLeave('/admin/packages')) event.preventDefault() }}><ChevronLeft size={17} />Packages</Link><div><button type="button" className="admin-secondary" disabled={saving || uploading || pdfUploading} onClick={() => { if (handleLeave('/admin/packages')) navigate('/admin/packages') }}>Cancel</button><button type="button" className="admin-primary" onClick={save} disabled={saving || uploading || pdfUploading}>{saving ? 'Saving…' : uploading || pdfUploading ? 'Uploading…' : 'Save package'}</button></div></div>
+    <><div className="form-titlebar"><Link to="/admin/packages" onClick={(event) => { if (uploading || pdfUploading || dayPhotoUploading !== null || !handleLeave('/admin/packages')) event.preventDefault() }}><ChevronLeft size={17} />Packages</Link><div><button type="button" className="admin-secondary" disabled={saving || uploading || pdfUploading || dayPhotoUploading !== null} onClick={() => { if (handleLeave('/admin/packages')) navigate('/admin/packages') }}>Cancel</button><button type="button" className="admin-primary" onClick={save} disabled={saving || uploading || pdfUploading || dayPhotoUploading !== null}>{saving ? 'Saving…' : uploading || pdfUploading || dayPhotoUploading !== null ? 'Uploading…' : 'Save package'}</button></div></div>
       <PageHeader title={id ? 'Edit package' : 'Add package'} subtitle="Package and itinerary editor" />
-      <div className="package-form-layout"><aside className="form-tabs">{tabs.map((tab, index) => <button type="button" key={tab} className={activeTab === index ? 'active' : ''} disabled={uploading || pdfUploading} onClick={() => setActiveTab(index)}><span>{index + 1}</span>{tab}{index < activeTab && <Check size={15} />}</button>)}</aside>
+      <div className="package-form-layout"><aside className="form-tabs">{tabs.map((tab, index) => <button type="button" key={tab} className={activeTab === index ? 'active' : ''} disabled={uploading || pdfUploading || dayPhotoUploading !== null} onClick={() => setActiveTab(index)}><span>{index + 1}</span>{tab}{index < activeTab && <Check size={15} />}</button>)}</aside>
         <section className="package-form-panel">
           {saveError && <div className="form-error" role="alert"><AlertCircle size={16} /><span>{saveError}</span></div>}
           {activeTab === 0 && <div className="form-section"><div className="form-section-heading"><span>01</span><div><h2>Basic information</h2><p>Core details shown in package listings.</p></div></div><div className="form-grid">
@@ -1424,7 +1485,25 @@ function PackageForm() {
               <button type="button" className="admin-secondary" onClick={addBatch}><Plus size={16} />Add Batch</button>
             </>}
           </div>}
-          {activeTab === 2 && <div className="form-section"><div className="form-section-heading"><span>03</span><div><h2>Itinerary</h2><p>Add, reorder and describe each travel day.</p></div></div>{errors.itinerary && <div className="form-error"><AlertCircle size={16} />{errors.itinerary}</div>}<div className="itinerary-list">{form.itinerary.map((day, index) => <article key={day.id || index}><div className="day-number"><GripVertical size={16} /><span>Day {index + 1}</span></div><div className="day-fields"><input value={day.title} onChange={(event) => updateDay(index, 'title', event.target.value)} placeholder="Day title" /><textarea rows="3" value={day.description} onChange={(event) => updateDay(index, 'description', event.target.value)} placeholder="Describe this day" /></div><div className="day-actions"><button type="button" disabled={index === 0} onClick={() => moveDay(index, -1)} aria-label="Move day up"><ChevronLeft size={16} /></button><button type="button" disabled={index === form.itinerary.length - 1} onClick={() => moveDay(index, 1)} aria-label="Move day down"><ChevronRight size={16} /></button><button type="button" onClick={() => removeDay(index)} aria-label="Remove day"><Trash2 size={16} /></button></div></article>)}</div><button type="button" className="admin-secondary" onClick={addDay}><Plus size={16} />Add day</button></div>}
+          {activeTab === 2 && <div className="form-section"><div className="form-section-heading"><span>03</span><div><h2>Itinerary</h2><p>Add, reorder and describe each travel day.</p></div></div>{errors.itinerary && <div className="form-error"><AlertCircle size={16} />{errors.itinerary}</div>}<div className="itinerary-list">{form.itinerary.map((day, index) => <article key={day.id || index}>
+            <div className="day-number"><GripVertical size={16} /><span>Day {index + 1}</span></div>
+            <div className="day-fields">
+              <input aria-label={`Day ${index + 1} title`} value={day.title} onChange={(event) => updateDay(index, 'title', event.target.value)} placeholder="Day title" />
+              <textarea aria-label={`Day ${index + 1} description`} rows="2" value={day.description} onChange={(event) => updateDay(index, 'description', event.target.value)} placeholder="Describe this day" />
+              <textarea aria-label={`Day ${index + 1} highlights`} rows="3" value={day.highlights || ''} onChange={(event) => updateDay(index, 'highlights', event.target.value)} placeholder="Highlights (one per line or separated by semicolons)" />
+              <input aria-label={`Day ${index + 1} overnight stay`} value={day.stay || ''} onChange={(event) => updateDayStay(index, event.target.value)} placeholder="Overnight stay (optional)" />
+              <input aria-label={`Day ${index + 1} meals`} value={day.meals || ''} onChange={(event) => updateDay(index, 'meals', event.target.value)} placeholder="Meals (optional, e.g. Breakfast, Dinner)" />
+              <div className="day-photo-field">
+                <label htmlFor={`day-photo-${index}`}>Day photo</label>
+                <input id={`day-photo-${index}`} type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" disabled={saving || dayPhotoUploading !== null} onChange={(event) => chooseDayPhoto(index, event)} />
+                <small className="image-upload-note">Max 500 KB</small>
+                {dayPhotoErrors[index] && <small className="field-error" role="alert">{dayPhotoErrors[index]}</small>}
+                {day.image_url && <div className="day-photo-preview"><img src={day.image_url} alt={`Day ${index + 1} itinerary preview`} /><button type="button" className="admin-secondary" disabled={saving || dayPhotoUploading !== null} onClick={() => updateDay(index, 'image_url', '')}>Remove photo</button></div>}
+                {dayPhotoUploading === index && <small className="image-upload-note" role="status">Uploading photo…</small>}
+              </div>
+            </div>
+            <div className="day-actions"><button type="button" disabled={dayPhotoUploading !== null || index === 0} onClick={() => moveDay(index, -1)} aria-label="Move day up"><ChevronLeft size={16} /></button><button type="button" disabled={dayPhotoUploading !== null || index === form.itinerary.length - 1} onClick={() => moveDay(index, 1)} aria-label="Move day down"><ChevronRight size={16} /></button><button type="button" disabled={dayPhotoUploading !== null} onClick={() => removeDay(index)} aria-label="Remove day"><Trash2 size={16} /></button></div>
+          </article>)}</div><button type="button" className="admin-secondary" disabled={dayPhotoUploading !== null} onClick={addDay}><Plus size={16} />Add day</button></div>}
           {activeTab === 3 && <div className="form-section"><div className="form-section-heading"><span>04</span><div><h2>Images</h2><p>Uploaded images are stored in Cloudinary and linked to this package when you save.</p></div></div><div className="image-editor">
             {imageUploadNotice && <div className="saved-indicator package-notice span-2" role="status"><Check size={15} />{imageUploadNotice}</div>}
             <Field label="Cover image URL"><input type="url" value={form.cover_image_url} onChange={(event) => updateCoverUrl(event.target.value)} placeholder="https://" /></Field>
@@ -1451,7 +1530,7 @@ function PackageForm() {
           </div>
           </div>}
           {activeTab === 5 && <div className="form-section"><div className="form-section-heading"><span>06</span><div><h2>Preview & publish</h2><p>Review the package and choose its publication status.</p></div></div><div className="package-preview"><img src={coverSource} alt="" /><div><span>{selectedDestinations.length ? selectedDestinations.map((item) => item.name).join(', ') : 'Destination'}</span><h3>{form.name || 'Untitled package'}</h3>{renderAdminDescriptionPreview(form.short_description)}{(form.route?.trim() || form.starting_locations?.trim()) && <div className="preview-route-meta">{form.route?.trim() && <small>{form.route.trim()}</small>}{form.starting_locations?.trim() && <small className="preview-starting-badge">{form.starting_locations.trim()}</small>}</div>}<div><strong className={isEmptyPrice(form.price) ? 'call-for-price' : undefined}>{formatAdminPackagePrice(form.price)}</strong><small>{form.duration_days || '—'} days / {form.duration_nights === '' ? '—' : form.duration_nights} nights</small></div></div></div><div className="publish-options"><label className="check-row"><input type="checkbox" checked={!!form.is_featured} onChange={(event) => setValue('is_featured', event.target.checked)} /><span><strong>Featured package</strong><small>Only published packages with published destinations are eligible for public display.</small></span></label><label className="check-row"><input type="checkbox" checked={!!form.is_trending} onChange={(event) => setValue('is_trending', event.target.checked)} /><span><strong>Trending package</strong><small>Highlight this published package on the homepage hero.</small></span></label><Field label="Publication status"><select value={form.status} onChange={(event) => setValue('status', event.target.value)}><option value="draft">Draft / Unpublished</option><option value="published">Published</option><option value="archived">Archived</option></select></Field><Field label="Sort order (Packages page)"><input type="number" step="1" value={form.sort_order ?? 0} onChange={(event) => setValue('sort_order', event.target.value)} /></Field><Field label="Featured order (Homepage)"><input type="number" step="1" value={form.featured_order ?? 0} onChange={(event) => setValue('featured_order', event.target.value)} /></Field></div></div>}
-          <div className="form-navigation"><button type="button" className="admin-secondary" disabled={activeTab === 0 || saving || uploading || pdfUploading} onClick={() => setActiveTab((value) => value - 1)}><ChevronLeft size={16} />Back</button>{activeTab < tabs.length - 1 ? <button type="button" className="admin-primary" disabled={uploading || pdfUploading} onClick={() => setActiveTab((value) => value + 1)}>Continue<ArrowRight size={16} /></button> : <button type="button" className="admin-primary" onClick={save} disabled={saving || uploading || pdfUploading}>{saving ? 'Saving…' : uploading || pdfUploading ? 'Uploading…' : <><Check size={16} />Save package</>}</button>}</div>
+          <div className="form-navigation"><button type="button" className="admin-secondary" disabled={activeTab === 0 || saving || uploading || pdfUploading || dayPhotoUploading !== null} onClick={() => setActiveTab((value) => value - 1)}><ChevronLeft size={16} />Back</button>{activeTab < tabs.length - 1 ? <button type="button" className="admin-primary" disabled={uploading || pdfUploading || dayPhotoUploading !== null} onClick={() => setActiveTab((value) => value + 1)}>Continue<ArrowRight size={16} /></button> : <button type="button" className="admin-primary" onClick={save} disabled={saving || uploading || pdfUploading || dayPhotoUploading !== null}>{saving ? 'Saving…' : uploading || pdfUploading || dayPhotoUploading !== null ? 'Uploading…' : <><Check size={16} />Save package</>}</button>}</div>
         </section>
       </div>
     </>

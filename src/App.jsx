@@ -1,6 +1,7 @@
 import { createContext, lazy, Suspense, useContext, useEffect, useRef, useState } from 'react'
 import {
   ArrowRight,
+  BedDouble,
   CalendarDays,
   Check,
   ChevronLeft,
@@ -27,6 +28,7 @@ import {
   Star,
   Sun,
   TrainFront,
+  Utensils,
   X,
 } from 'lucide-react'
 import gsap from 'gsap'
@@ -1636,6 +1638,8 @@ function PackageDetailsPage() {
   const [attempt, setAttempt] = useState(0)
   const [loadedSlug, setLoadedSlug] = useState('')
   const [similarTrips, setSimilarTrips] = useState(null)
+  const [openItineraryState, setOpenItineraryState] = useState({ slug, dayNumber: 1 })
+  const openItineraryDay = openItineraryState.slug === slug ? openItineraryState.dayNumber : 1
   useEffect(() => {
     let active = true
     getPackageBySlug(slug)
@@ -1740,19 +1744,41 @@ function PackageDetailsPage() {
       {item.itinerary.map((day, index) => {
         const dayNumber = day.dayNumber ?? index + 1
         const title = day.title?.trim() || `Day ${dayNumber}`
+        const isOpen = openItineraryDay === dayNumber
+        const bodyId = `package-${item.id}-itinerary-day-${dayNumber}`
+        const photo = day.imageUrl?.trim()
+        const highlights = typeof day.highlights === 'string'
+          ? day.highlights.split(/\r?\n|;/).map((highlight) => highlight.trim()).filter(Boolean)
+          : []
+        const stay = day.stay?.trim() || day.overnightLocation?.trim()
+        const meals = day.meals?.trim()
 
         return (
-          <article className="is-open" key={day.id || `${dayNumber}-${index}`}>
-            <h3 className="package-itinerary-heading package-itinerary-header">
-              <span className="package-itinerary-day">DAY {dayNumber}</span>
-              <span className="package-itinerary-title">{title}</span>
+          <article className={isOpen ? 'is-open' : ''} key={day.id || `${dayNumber}-${index}`}>
+            <h3 className="package-itinerary-heading">
+              <button
+                type="button"
+                className="package-itinerary-header"
+                aria-expanded={isOpen}
+                aria-controls={bodyId}
+                onClick={() => setOpenItineraryState({ slug, dayNumber: isOpen ? null : dayNumber })}
+              >
+                <span className="package-itinerary-day">DAY {dayNumber}</span>
+                <span className="package-itinerary-title">{title}</span>
+                <ChevronDown className="package-itinerary-chevron" size={18} aria-hidden="true" />
+              </button>
             </h3>
-            {(day.description || day.overnightLocation) && (
-              <div className="package-itinerary-body">
+            <div className={`package-itinerary-body${photo ? ' has-photo' : ''}`} id={bodyId} hidden={!isOpen}>
+              {photo && <img className="package-itinerary-photo" src={photo} alt={`Day ${dayNumber}: ${title}`} loading="lazy" />}
+              <div className="package-itinerary-content">
                 {day.description && <p>{day.description}</p>}
-                {day.overnightLocation && <small>Overnight in {day.overnightLocation}</small>}
+                {highlights.length > 0 && <ul className="package-itinerary-highlights">{highlights.map((highlight, highlightIndex) => <li key={`${highlightIndex}-${highlight}`}>{highlight}</li>)}</ul>}
+                {(stay || meals) && <div className="package-itinerary-badges">
+                  {stay && <span><BedDouble size={14} aria-hidden="true" />Overnight stay: {stay}</span>}
+                  {meals && <span><Utensils size={14} aria-hidden="true" />Meals: {meals}</span>}
+                </div>}
               </div>
-            )}
+            </div>
           </article>
         )
       })}
