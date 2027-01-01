@@ -36,6 +36,7 @@ const BASE_PACKAGE_COLUMNS = [
 ]
 const LEGACY_PACKAGE_COLUMNS = BASE_PACKAGE_COLUMNS.join(', ')
 const PACKAGE_COLUMNS = [...BASE_PACKAGE_COLUMNS, 'route', 'starting_locations'].join(', ')
+const PACKAGE_HOTEL_COLUMNS = 'id, package_id, sort_order, image_url, nights, city, name, is_or_similar, day_label, meals, category, map_url'
 
 function isMissingRouteFieldsError(error) {
   return ['42703', 'PGRST204', 'PGRST202'].includes(error?.code)
@@ -202,7 +203,7 @@ export async function fetchPackageWithItinerary(id) {
     }
     return result
   }
-  const [packageResult, itineraryResult, imageResult, batchResult, destinationLinkRows] = await Promise.all([
+  const [packageResult, itineraryResult, imageResult, batchResult, hotelResult, destinationLinkRows] = await Promise.all([
     packageQuery(),
     supabase.from('itinerary_days')
       .select('id, package_id, day_number, title, description, overnight_location, image_url, highlights, stay, meals')
@@ -216,6 +217,10 @@ export async function fetchPackageWithItinerary(id) {
       .select('id, package_id, departure_date, return_date, price_override, created_at, updated_at')
       .eq('package_id', id)
       .order('departure_date', { ascending: true }),
+    supabase.from('package_hotels')
+      .select(PACKAGE_HOTEL_COLUMNS)
+      .eq('package_id', id)
+      .order('sort_order', { ascending: true }),
     fetchPackageDestinationRows([id]),
   ])
 
@@ -223,6 +228,7 @@ export async function fetchPackageWithItinerary(id) {
   if (itineraryResult.error) throw itineraryResult.error
   if (imageResult.error) throw imageResult.error
   if (batchResult.error) throw batchResult.error
+  if (hotelResult.error) throw hotelResult.error
 
   const { destinations, destination_ids } = resolvePackageDestinations(
     packageResult.data,
@@ -259,6 +265,7 @@ export async function fetchPackageWithItinerary(id) {
   return {
     package: { ...packageResult.data, destinations, destination_ids },
     itinerary: itineraryResult.data,
+    hotels: hotelResult.data || [],
     batches: batchResult.data || [],
     images,
     coverImage,
@@ -395,6 +402,23 @@ export async function savePackageWithItinerary(packageId, input, itinerary, expe
   })
   if (itineraryDetailsError) throw itineraryDetailsError
 
+  const { error: hotelsError } = await supabase.rpc('save_admin_package_hotels', {
+    p_package_id: data.package.id,
+    p_hotels: (input.hotels || []).map((hotel, index) => ({
+      sort_order: index,
+      image_url: hotel.image_url?.trim() || null,
+      nights: hotel.nights?.trim() || null,
+      city: hotel.city?.trim() || null,
+      name: hotel.name?.trim() || null,
+      is_or_similar: hotel.is_or_similar === true,
+      day_label: hotel.day_label?.trim() || null,
+      meals: hotel.meals?.trim() || null,
+      category: hotel.category?.trim() || null,
+      map_url: hotel.map_url?.trim() || null,
+    })),
+  })
+  if (hotelsError) throw hotelsError
+
   const { data: destinationsResult, error: destinationsError } = await supabase.rpc('save_admin_package_destinations', {
     p_package_id: data.package.id,
     p_destination_ids: destinationIds,
@@ -452,6 +476,9 @@ export function packageErrorMessage(error) {
   if (error?.code === 'PGRST202') {
     if (/save_admin_package_itinerary_details/i.test(error?.message || '')) {
       return 'Day-wise itinerary saving is not configured yet. Apply the day-wise itinerary SQL migration, then try again.'
+    }
+    if (/save_admin_package_hotels/i.test(error?.message || '')) {
+      return 'Hotel card saving is not configured yet. Apply the package hotels SQL migration, then try again.'
     }
     return 'Package saving is not configured yet. Apply the latest package-management SQL migrations, then try again.'
   }

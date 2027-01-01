@@ -24,11 +24,19 @@ export function validatePackageImageFile(file) {
 }
 
 export function validatePackageItineraryImageFile(file) {
+  validatePackageSmallPhotoFile(file, 'Itinerary photo')
+}
+
+export function validatePackageHotelImageFile(file) {
+  validatePackageSmallPhotoFile(file, 'Hotel room photo')
+}
+
+function validatePackageSmallPhotoFile(file, label) {
   if (!file || !ACCEPTED_IMAGE_TYPES.has(file.type)) {
     throw new Error('Unsupported image. Choose a JPG, PNG or WebP file.')
   }
   if (file.size > MAX_PACKAGE_ITINERARY_IMAGE_SIZE) {
-    throw new Error('Itinerary photo must be 500 KB or smaller.')
+    throw new Error(`${label} must be 500 KB or smaller.`)
   }
 }
 
@@ -94,6 +102,11 @@ export async function uploadPackageImage(file) {
     cloudinary_public_id: result.public_id,
     secure_url: result.secure_url,
   }
+}
+
+export async function uploadPackageHotelImage(file) {
+  validatePackageHotelImageFile(file)
+  return uploadPackageImage(file)
 }
 
 export async function fetchPackageImages(packageId) {

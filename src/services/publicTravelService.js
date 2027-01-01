@@ -46,6 +46,7 @@ function isMissingRouteFieldsError(error) {
 }
 const PACKAGE_IMAGE_COLUMNS = 'package_id, cloudinary_public_id, secure_url, alt_text, image_type, sort_order'
 const ITINERARY_COLUMNS = 'id, package_id, day_number, title, description, overnight_location, image_url, highlights, stay, meals'
+const PACKAGE_HOTEL_COLUMNS = 'id, package_id, sort_order, image_url, nights, city, name, is_or_similar, day_label, meals, category, map_url'
 
 function relatedDestination(value) {
   return Array.isArray(value) ? value[0] || null : value || null
@@ -106,7 +107,7 @@ function formatPrice(price) {
   return `₹${amount.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`
 }
 
-function mapPackageRecord(record, imageRows = [], itinerary = [], batchRows = [], destinationRows = []) {
+function mapPackageRecord(record, imageRows = [], itinerary = [], batchRows = [], destinationRows = [], hotelRows = []) {
   const destination = relatedDestination(record.destination)
   const destinations = mergePackageDestinations(destination, destinationRows)
   const coverImage = imageRows.find((image) => image.image_type === 'cover') || (
@@ -194,6 +195,19 @@ function mapPackageRecord(record, imageRows = [], itinerary = [], batchRows = []
       highlights: day.highlights || '',
       stay: day.stay || '',
       meals: day.meals || '',
+    })),
+    hotels: hotelRows.map((hotel) => ({
+      id: hotel.id,
+      sortOrder: hotel.sort_order,
+      imageUrl: hotel.image_url || '',
+      nights: hotel.nights || '',
+      city: hotel.city || '',
+      name: hotel.name || '',
+      isOrSimilar: hotel.is_or_similar === true,
+      dayLabel: hotel.day_label || '',
+      meals: hotel.meals || '',
+      category: hotel.category || '',
+      mapUrl: hotel.map_url || '',
     })),
     featured: record.is_featured === true,
     published: record.status === 'published' && destination?.is_published === true,
@@ -356,6 +370,17 @@ export async function getPackageItinerary(packageId) {
   }))
 }
 
+async function getPackageHotels(packageId) {
+  const { data, error } = await supabase
+    .from('package_hotels')
+    .select(PACKAGE_HOTEL_COLUMNS)
+    .eq('package_id', packageId)
+    .order('sort_order', { ascending: true })
+
+  if (error) throw new Error(`Unable to load package hotel cards: ${error.message}`)
+  return data || []
+}
+
 export async function getPackageBySlug(slug) {
   const { data, error } = await runPublishedPackageQuery((query) => (
     query.eq('slug', slug).maybeSingle()
@@ -364,13 +389,14 @@ export async function getPackageBySlug(slug) {
   if (error) throw new Error(`Unable to load package details: ${error.message}`)
   if (!data) return null
 
-  const [images, itinerary, batches, destinationRows] = await Promise.all([
+  const [images, itinerary, batches, destinationRows, hotels] = await Promise.all([
     getPackageImages(data.id),
     getPackageItinerary(data.id),
     data.departure_type === 'fixed' ? getBatchRows([data.id]) : Promise.resolve([]),
     getPackageDestinationRows([data.id]),
+    getPackageHotels(data.id),
   ])
-  return mapPackageRecord(data, images, itinerary, batches, destinationRows)
+  return mapPackageRecord(data, images, itinerary, batches, destinationRows, hotels)
 }
 
 export async function getDestinationBySlug(slug) {

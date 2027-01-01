@@ -1629,6 +1629,15 @@ function parseHotelOptions(value) {
     })
 }
 
+function safeHotelMapUrl(value) {
+  try {
+    const url = new URL(value)
+    return url.protocol === 'http:' || url.protocol === 'https:' ? url.href : ''
+  } catch {
+    return ''
+  }
+}
+
 function PackageDetailsPage() {
   const { slug } = useParams()
   const setMobilePackage = useContext(PackageActionContext)
@@ -1727,6 +1736,11 @@ function PackageDetailsPage() {
   const pricingTermLines = new Set(pricingTerms)
   const travelNotes = item.notes.filter((note) => !pricingTermLines.has(note))
   const hotelOptions = parseHotelOptions(item.hotelOptions)
+  const hotelCards = (item.hotels || []).filter((hotel) => (
+    hotel.imageUrl || hotel.nights || hotel.city || hotel.name || hotel.isOrSimilar
+    || hotel.dayLabel || hotel.meals || hotel.category || hotel.mapUrl
+  ))
+  const hasHotels = hotelCards.length > 0 || hotelOptions.length > 0
   const packageDestinations = getPackageDestinationEntries(item)
   const destinationNamesLabel = packageDestinations.map((dest) => dest.name).join(', ')
   const enquiryState = {
@@ -1806,7 +1820,7 @@ function PackageDetailsPage() {
         {item.galleryImages.length > 0 && <section className="section package-gallery-section"><div className="container"><SectionHeading eyebrow="IN PICTURES" title={<>Journey <em>Gallery</em></>} /><div className="package-detail-gallery">{item.galleryImages.map((photo) => <img key={photo.cloudinary_public_id || photo.secure_url} src={optimizeCloudinaryUrl(photo.secure_url, 800)} alt={photo.alt_text || item.name} width="800" height="600" loading="lazy" decoding="async" />)}</div></div></section>}
         <nav className="package-section-jump" aria-label="Package sections">
           {hasItinerary && <a href="#plan">Plan</a>}
-          {hotelOptions.length > 0 && <a href="#hotels">Hotels</a>}
+          {hasHotels && <a href="#hotels">Hotels</a>}
           {(item.inclusions.length > 0 || item.exclusions.length > 0) && <a href="#included">Included</a>}
           <a href="#dates">Dates</a>
         </nav>
@@ -1903,23 +1917,52 @@ function PackageDetailsPage() {
             </div>
           </section>
         )}
-        {hotelOptions.length > 0 && (
+        {hasHotels && (
           <section className="section package-notes-section package-hotels-section" id="hotels">
-            <div className="container package-notes-card">
+            <div className="container">
               <span className="eyebrow">STAYS &amp; ACCOMMODATION</span>
-              <h2>Hotel Options</h2>
-              <ul className="package-hotel-options">
-                {hotelOptions.map((option, index) => (
-                  <li key={`${option.label}-${index}`}>
-                    {option.url ? (
-                      <a href={option.url} target="_blank" rel="noopener noreferrer">
-                        {option.label}
-                        <span className="package-hotel-link-arrow" aria-hidden="true">↗</span>
-                      </a>
-                    ) : option.label}
-                  </li>
-                ))}
-              </ul>
+              <h2 className="package-hotels-title">Hotel Options</h2>
+              {hotelCards.length > 0
+                ? <div className="package-hotel-grid">{hotelCards.map((hotel, index) => {
+                  const mapUrl = safeHotelMapUrl(hotel.mapUrl)
+                  const title = hotel.name || hotel.city || `Hotel option ${index + 1}`
+                  return (
+                    <article className="package-hotel-card" key={hotel.id || `${hotel.sortOrder}-${index}`}>
+                      {hotel.imageUrl && (
+                        <div className="package-hotel-photo-wrap">
+                          <img src={hotel.imageUrl} alt={`${title} room`} loading="lazy" decoding="async" />
+                          {hotel.nights && <span className="package-hotel-nights">{hotel.nights}</span>}
+                          {hotel.isOrSimilar && <span className="package-hotel-similar-room">Similar room shown</span>}
+                        </div>
+                      )}
+                      <div className="package-hotel-card-body">
+                        {!hotel.imageUrl && hotel.nights && <span className="package-hotel-nights standalone">{hotel.nights}</span>}
+                        {(hotel.city || hotel.dayLabel) && <div className="package-hotel-meta">
+                          {hotel.city && <span>{hotel.city}</span>}
+                          {hotel.dayLabel && <span>{hotel.dayLabel}</span>}
+                        </div>}
+                        {hotel.name && <h3>{hotel.name}{hotel.isOrSimilar && <span>or similar</span>}</h3>}
+                        {hotel.category && <small className="package-hotel-category">{hotel.category}</small>}
+                        {hotel.meals && <p className="package-hotel-meals"><Utensils size={15} aria-hidden="true" />Meals: {hotel.meals}</p>}
+                        {mapUrl && <a className="package-hotel-map-link" href={mapUrl} target="_blank" rel="noopener noreferrer">View on map <ArrowRight size={14} aria-hidden="true" /></a>}
+                      </div>
+                    </article>
+                  )
+                })}</div>
+                : <div className="package-notes-card">
+                  <ul className="package-hotel-options">
+                    {hotelOptions.map((option, index) => (
+                      <li key={`${option.label}-${index}`}>
+                        {option.url ? (
+                          <a href={option.url} target="_blank" rel="noopener noreferrer">
+                            {option.label}
+                            <span className="package-hotel-link-arrow" aria-hidden="true">↗</span>
+                          </a>
+                        ) : option.label}
+                      </li>
+                    ))}
+                  </ul>
+                </div>}
             </div>
           </section>
         )}

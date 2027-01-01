@@ -14,7 +14,9 @@ vi.mock('../auth', () => ({ verifyAdminAccess: verifyAdminAccessMock }))
 import {
   packageImageErrorMessage,
   savePackageImages,
+  uploadPackageHotelImage,
   uploadPackageImage,
+  validatePackageHotelImageFile,
   validatePackageItineraryImageFile,
   validatePackageImageFile,
 } from './packageImagesService'
@@ -41,6 +43,15 @@ describe('package image service', () => {
     expect(() => validatePackageItineraryImageFile({ type: 'image/gif', size: 10 }))
       .toThrow('Unsupported image')
     expect(() => validatePackageImageFile({ type: 'image/jpeg', size: 512_001 })).not.toThrow()
+  })
+
+  it('enforces the same strict limit for room photos before requesting an upload signature', async () => {
+    expect(() => validatePackageHotelImageFile({ type: 'image/jpeg', size: 512_000 })).not.toThrow()
+    expect(() => validatePackageHotelImageFile({ type: 'image/jpeg', size: 512_001 }))
+      .toThrow('Hotel room photo must be 500 KB or smaller.')
+    await expect(uploadPackageHotelImage({ type: 'image/jpeg', size: 512_001 }))
+      .rejects.toThrow('Hotel room photo must be 500 KB or smaller.')
+    expect(supabaseMock.functions.invoke).not.toHaveBeenCalled()
   })
 
   it('requires an authorized administrator before invoking the signing function', async () => {

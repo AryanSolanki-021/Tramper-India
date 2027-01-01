@@ -35,7 +35,9 @@ import {
 import {
   packageImageErrorMessage,
   savePackageImages,
+  validatePackageHotelImageFile,
   uploadPackageImage,
+  uploadPackageHotelImage,
   validatePackageItineraryImageFile,
   validatePackageImageFile,
 } from './data/packageImagesService'
@@ -79,7 +81,7 @@ function createBlankPackageForm() {
     short_description: '', detailed_description: '',
     price: '', price_basis: 'Per person', duration_days: '', duration_nights: '',
     itinerary: [{ day: 1, title: '', description: '', image_url: '', highlights: '', stay: '', meals: '' }], cover_image_url: '', gallery_image_urls: [],
-    inclusions: [''], exclusions: [''], notes: [''], pricing_terms: '', hotel_options: '',
+    inclusions: [''], exclusions: [''], notes: [''], pricing_terms: '', hotel_options: '', hotels: [],
     sort_order: 0, featured_order: 0, is_trending: false, itinerary_pdf_url: '',
     is_featured: false, status: 'draft', departure_type: 'flexible', batches: [],
   }
@@ -711,6 +713,8 @@ function PackageForm() {
   const [uploadingKind, setUploadingKind] = useState('')
   const [dayPhotoUploading, setDayPhotoUploading] = useState(null)
   const [dayPhotoErrors, setDayPhotoErrors] = useState({})
+  const [hotelPhotoUploading, setHotelPhotoUploading] = useState(null)
+  const [hotelPhotoErrors, setHotelPhotoErrors] = useState({})
   const [imageUploadNotice, setImageUploadNotice] = useState('')
   const [pdfUploading, setPdfUploading] = useState(false)
   const [pdfUploadError, setPdfUploadError] = useState('')
@@ -725,6 +729,7 @@ function PackageForm() {
   const draftStorageKey = `admin-package-draft:${id || 'new'}`
   const imageRefsByUrl = useRef(new Map())
   const dayPhotoUploadUrls = useRef(new Set())
+  const hotelPhotoUploadUrls = useRef(new Set())
   const uploadingRef = useRef(false)
 
   useEffect(() => {
@@ -738,8 +743,11 @@ function PackageForm() {
       setCoverImage(null)
       setGalleryImages([])
       dayPhotoUploadUrls.current = new Set()
+      hotelPhotoUploadUrls.current = new Set()
       setDayPhotoUploading(null)
       setDayPhotoErrors({})
+      setHotelPhotoUploading(null)
+      setHotelPhotoErrors({})
       setImageUploadNotice('')
       imageRefsByUrl.current = new Map()
       try {
@@ -796,6 +804,19 @@ function PackageForm() {
             notes: row.notes?.length ? row.notes : [''],
             pricing_terms: row.pricing_terms || '',
             hotel_options: row.hotel_options || '',
+            hotels: packageData.hotels.map((hotel) => ({
+              id: hotel.id,
+              sort_order: hotel.sort_order,
+              image_url: hotel.image_url || '',
+              nights: hotel.nights || '',
+              city: hotel.city || '',
+              name: hotel.name || '',
+              is_or_similar: hotel.is_or_similar === true,
+              day_label: hotel.day_label || '',
+              meals: hotel.meals || '',
+              category: hotel.category || '',
+              map_url: hotel.map_url || '',
+            })),
             sort_order: row.sort_order ?? 0,
             featured_order: row.featured_order ?? 0,
             is_trending: row.is_trending === true,
@@ -955,6 +976,76 @@ function PackageForm() {
     }))
     setDirty(true)
   }
+  function updateHotel(index, field, value) {
+    setForm((current) => ({
+      ...current,
+      hotels: current.hotels.map((hotel, hotelIndex) => (
+        hotelIndex === index ? { ...hotel, [field]: value } : hotel
+      )),
+    }))
+    setDirty(true)
+  }
+  async function chooseHotelPhoto(index, event) {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) return
+    try {
+      validatePackageHotelImageFile(file)
+    } catch (uploadError) {
+      setHotelPhotoErrors((current) => ({ ...current, [index]: packageImageErrorMessage(uploadError) }))
+      return
+    }
+
+    setHotelPhotoErrors((current) => ({ ...current, [index]: '' }))
+    setHotelPhotoUploading(index)
+    try {
+      const uploaded = await uploadPackageHotelImage(file)
+      hotelPhotoUploadUrls.current.add(uploaded.secure_url)
+      updateHotel(index, 'image_url', uploaded.secure_url)
+    } catch (uploadError) {
+      setHotelPhotoErrors((current) => ({ ...current, [index]: packageImageErrorMessage(uploadError) }))
+    } finally {
+      setHotelPhotoUploading(null)
+    }
+  }
+  function addHotel() {
+    setForm((current) => ({
+      ...current,
+      hotels: [...current.hotels, {
+        image_url: '',
+        nights: '',
+        city: '',
+        name: '',
+        is_or_similar: false,
+        day_label: '',
+        meals: '',
+        category: '',
+        map_url: '',
+      }],
+    }))
+    setDirty(true)
+  }
+  function moveHotel(index, offset) {
+    setForm((current) => {
+      const hotels = [...current.hotels]
+      const target = index + offset
+      if (target < 0 || target >= hotels.length) return current
+      ;[hotels[index], hotels[target]] = [hotels[target], hotels[index]]
+      return { ...current, hotels: hotels.map((hotel, hotelIndex) => ({ ...hotel, sort_order: hotelIndex })) }
+    })
+    setHotelPhotoErrors({})
+    setDirty(true)
+  }
+  function removeHotel(index) {
+    setForm((current) => ({
+      ...current,
+      hotels: current.hotels
+        .filter((_, hotelIndex) => hotelIndex !== index)
+        .map((hotel, hotelIndex) => ({ ...hotel, sort_order: hotelIndex })),
+    }))
+    setHotelPhotoErrors({})
+    setDirty(true)
+  }
   async function chooseDayPhoto(index, event) {
     const file = event.target.files?.[0]
     event.target.value = ''
@@ -1068,7 +1159,7 @@ function PackageForm() {
   }
 
   async function save() {
-    if (uploadingRef.current || uploading || dayPhotoUploading !== null) return
+    if (uploadingRef.current || uploading || dayPhotoUploading !== null || hotelPhotoUploading !== null) return
     if (!validate()) return
     setSaving(true)
     setSaveError('')
@@ -1095,6 +1186,7 @@ function PackageForm() {
       }, form.itinerary, expectedUpdatedAt)
       const packageId = saved.package.id
       dayPhotoUploadUrls.current = new Set()
+      hotelPhotoUploadUrls.current = new Set()
       setSavedPackageId(packageId)
       setExpectedUpdatedAt(saved.package.updated_at || expectedUpdatedAt)
       try {
@@ -1123,7 +1215,8 @@ function PackageForm() {
       const hasUploadedAssets = Boolean(
         coverImage?.cloudinary_public_id
         || galleryImages.some((image) => image.cloudinary_public_id)
-        || form.itinerary.some((day) => dayPhotoUploadUrls.current.has(day.image_url)),
+        || form.itinerary.some((day) => dayPhotoUploadUrls.current.has(day.image_url))
+        || form.hotels.some((hotel) => hotelPhotoUploadUrls.current.has(hotel.image_url)),
       )
       const message = hasUploadedAssets
         ? 'Discard unsaved changes? Uploaded Cloudinary assets will remain in Cloudinary without a package association.'
@@ -1373,9 +1466,9 @@ function PackageForm() {
   })()
 
   return (
-    <><div className="form-titlebar"><Link to="/admin/packages" onClick={(event) => { if (uploading || pdfUploading || dayPhotoUploading !== null || !handleLeave('/admin/packages')) event.preventDefault() }}><ChevronLeft size={17} />Packages</Link><div><button type="button" className="admin-secondary" disabled={saving || uploading || pdfUploading || dayPhotoUploading !== null} onClick={() => { if (handleLeave('/admin/packages')) navigate('/admin/packages') }}>Cancel</button><button type="button" className="admin-primary" onClick={save} disabled={saving || uploading || pdfUploading || dayPhotoUploading !== null}>{saving ? 'Saving…' : uploading || pdfUploading || dayPhotoUploading !== null ? 'Uploading…' : 'Save package'}</button></div></div>
+    <><div className="form-titlebar"><Link to="/admin/packages" onClick={(event) => { if (uploading || pdfUploading || dayPhotoUploading !== null || hotelPhotoUploading !== null || !handleLeave('/admin/packages')) event.preventDefault() }}><ChevronLeft size={17} />Packages</Link><div><button type="button" className="admin-secondary" disabled={saving || uploading || pdfUploading || dayPhotoUploading !== null || hotelPhotoUploading !== null} onClick={() => { if (handleLeave('/admin/packages')) navigate('/admin/packages') }}>Cancel</button><button type="button" className="admin-primary" onClick={save} disabled={saving || uploading || pdfUploading || dayPhotoUploading !== null || hotelPhotoUploading !== null}>{saving ? 'Saving…' : uploading || pdfUploading || dayPhotoUploading !== null || hotelPhotoUploading !== null ? 'Uploading…' : 'Save package'}</button></div></div>
       <PageHeader title={id ? 'Edit package' : 'Add package'} subtitle="Package and itinerary editor" />
-      <div className="package-form-layout"><aside className="form-tabs">{tabs.map((tab, index) => <button type="button" key={tab} className={activeTab === index ? 'active' : ''} disabled={uploading || pdfUploading || dayPhotoUploading !== null} onClick={() => setActiveTab(index)}><span>{index + 1}</span>{tab}{index < activeTab && <Check size={15} />}</button>)}</aside>
+      <div className="package-form-layout"><aside className="form-tabs">{tabs.map((tab, index) => <button type="button" key={tab} className={activeTab === index ? 'active' : ''} disabled={uploading || pdfUploading || dayPhotoUploading !== null || hotelPhotoUploading !== null} onClick={() => setActiveTab(index)}><span>{index + 1}</span>{tab}{index < activeTab && <Check size={15} />}</button>)}</aside>
         <section className="package-form-panel">
           {saveError && <div className="form-error" role="alert"><AlertCircle size={16} /><span>{saveError}</span></div>}
           {activeTab === 0 && <div className="form-section"><div className="form-section-heading"><span>01</span><div><h2>Basic information</h2><p>Core details shown in package listings.</p></div></div><div className="form-grid">
@@ -1511,7 +1604,37 @@ function PackageForm() {
             <Field label="Gallery image URLs (one per line)" className="span-2"><textarea rows="3" value={galleryUrlText} onChange={(event) => setGalleryUrls(event.target.value)} placeholder="https://example.com/image.jpg" /><div className="gallery-preview">{galleryImages.map((image, index) => <article key={`${image.cloudinary_public_id || image.secure_url}-${index}`}><div className="gallery-image-tile"><img src={image.secure_url} alt={image.alt_text || `Gallery image ${index + 1}`} /><div className="gallery-image-actions"><button type="button" disabled={uploading || index === 0} onClick={() => moveGalleryImage(index, -1)} aria-label={`Move gallery image ${index + 1} up`}><ChevronUp size={14} /></button><button type="button" disabled={uploading || index === galleryImages.length - 1} onClick={() => moveGalleryImage(index, 1)} aria-label={`Move gallery image ${index + 1} down`}><ChevronDown size={14} /></button>{image.cloudinary_public_id && <button type="button" disabled={uploading} onClick={() => updateCoverImageFromGallery(image.secure_url)} aria-label={`Use gallery image ${index + 1} as cover`}><Image size={14} /></button>}<button type="button" disabled={uploading} onClick={() => removeGalleryImage(index)} aria-label={`Remove gallery image ${index + 1}`}><Trash2 size={14} /></button></div></div><input value={image.alt_text || ''} aria-label={`Gallery image ${index + 1} alt text`} onChange={(event) => updateGalleryImageAlt(index, event.target.value)} /></article>)}</div></Field>
             <Field label="Select gallery images" className="span-2"><input type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" multiple disabled={uploading || saving} onChange={chooseGallery} /><small className="image-upload-note">{galleryFileStatus()}</small>{errors.gallery && <small className="field-error" role="alert">{errors.gallery}</small>}<small className="image-upload-note">Removing or replacing an image removes its package reference only. Cloudinary assets are not deleted.</small></Field>
           </div></div>}
-          {activeTab === 4 && <div className="form-section"><div className="form-section-heading"><span>05</span><div><h2>Additional details</h2><p>Clarify inclusions, exclusions and terms.</p></div></div><div className="detail-lists">{[['inclusions','Inclusions'],['exclusions','Exclusions'],['notes','Important travel notes']].map(([field, label]) => <section key={field}><h3>{label}</h3>{form[field].map((item, index) => <div className="list-editor" key={index}><input value={item} onChange={(event) => setList(field, index, event.target.value)} /><button type="button" onClick={() => removeList(field, index)}><Trash2 size={15} /></button></div>)}<button type="button" className="add-inline" onClick={() => addList(field)}><Plus size={14} />Add item</button></section>)}</div><Field label="Pricing terms" className="pricing-field"><textarea rows="5" value={form.pricing_terms || ''} onChange={(event) => setValue('pricing_terms', event.target.value)} /></Field><Field label="Hotel options" className="pricing-field"><textarea rows="4" value={form.hotel_options || ''} onChange={(event) => setValue('hotel_options', event.target.value)} placeholder="One hotel per line (e.g. Taj Fort Aguada, Goa). Optional custom link: Name | https://..." /></Field>
+          {activeTab === 4 && <div className="form-section"><div className="form-section-heading"><span>05</span><div><h2>Additional details</h2><p>Clarify inclusions, exclusions and terms.</p></div></div><div className="detail-lists">{[['inclusions','Inclusions'],['exclusions','Exclusions'],['notes','Important travel notes']].map(([field, label]) => <section key={field}><h3>{label}</h3>{form[field].map((item, index) => <div className="list-editor" key={index}><input value={item} onChange={(event) => setList(field, index, event.target.value)} /><button type="button" onClick={() => removeList(field, index)}><Trash2 size={15} /></button></div>)}<button type="button" className="add-inline" onClick={() => addList(field)}><Plus size={14} />Add item</button></section>)}</div><Field label="Pricing terms" className="pricing-field"><textarea rows="5" value={form.pricing_terms || ''} onChange={(event) => setValue('pricing_terms', event.target.value)} /></Field><Field label="Legacy hotel options (kept for existing packages)" className="pricing-field"><textarea rows="4" value={form.hotel_options || ''} onChange={(event) => setValue('hotel_options', event.target.value)} placeholder="One hotel per line (e.g. Taj Fort Aguada, Goa). Optional custom link: Name | https://..." /></Field>
+          <section className="hotel-cards-editor pricing-field">
+            <div className="hotel-cards-editor-heading"><div><h3>Hotel cards</h3><p>Optional structured hotel details shown instead of the legacy list when added.</p></div><button type="button" className="admin-secondary" disabled={hotelPhotoUploading !== null} onClick={addHotel}><Plus size={15} />Add hotel</button></div>
+            {form.hotels.map((hotel, index) => (
+              <article className="hotel-card-editor" key={hotel.id || `new-hotel-${index}`}>
+                <div className="hotel-card-editor-heading"><strong>Hotel {index + 1}</strong><div>
+                  <button type="button" className="admin-secondary" disabled={hotelPhotoUploading !== null || index === 0} onClick={() => moveHotel(index, -1)} aria-label={`Move hotel ${index + 1} up`}><ChevronUp size={14} /></button>
+                  <button type="button" className="admin-secondary" disabled={hotelPhotoUploading !== null || index === form.hotels.length - 1} onClick={() => moveHotel(index, 1)} aria-label={`Move hotel ${index + 1} down`}><ChevronDown size={14} /></button>
+                  <button type="button" className="admin-secondary" disabled={hotelPhotoUploading !== null} onClick={() => removeHotel(index)} aria-label={`Remove hotel ${index + 1}`}><Trash2 size={14} /></button>
+                </div></div>
+                <div className="hotel-card-editor-grid">
+                  <div className="hotel-editor-field hotel-room-photo-field">
+                    <label htmlFor={`hotel-room-photo-${index}`}>Room photo</label>
+                    <input id={`hotel-room-photo-${index}`} type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" disabled={saving || hotelPhotoUploading !== null} onChange={(event) => chooseHotelPhoto(index, event)} />
+                    <small className="image-upload-note">Max 500 KB</small>
+                    {hotelPhotoErrors[index] && <small className="field-error" role="alert">{hotelPhotoErrors[index]}</small>}
+                    {hotel.image_url && <div className="hotel-room-photo-preview"><img src={hotel.image_url} alt={`${hotel.name || `Hotel ${index + 1}`} room preview`} /><button type="button" className="admin-secondary" disabled={saving || hotelPhotoUploading !== null} onClick={() => updateHotel(index, 'image_url', '')}>Remove photo</button></div>}
+                    {hotelPhotoUploading === index && <small className="image-upload-note" role="status">Uploading photo…</small>}
+                  </div>
+                  <label className="hotel-editor-field">Nights<input value={hotel.nights || ''} onChange={(event) => updateHotel(index, 'nights', event.target.value)} placeholder="e.g. 3 nights" /></label>
+                  <label className="hotel-editor-field">City<input value={hotel.city || ''} onChange={(event) => updateHotel(index, 'city', event.target.value)} placeholder="e.g. Manali" /></label>
+                  <label className="hotel-editor-field">Hotel name<input value={hotel.name || ''} onChange={(event) => updateHotel(index, 'name', event.target.value)} placeholder="Hotel name" /></label>
+                  <label className="hotel-editor-field">Day label<input value={hotel.day_label || ''} onChange={(event) => updateHotel(index, 'day_label', event.target.value)} placeholder="e.g. Day 2 or Day 4 to 6" /></label>
+                  <label className="hotel-editor-field">Meals<input value={hotel.meals || ''} onChange={(event) => updateHotel(index, 'meals', event.target.value)} placeholder="e.g. Breakfast and dinner" /></label>
+                  <label className="hotel-editor-field">Category (optional)<input value={hotel.category || ''} onChange={(event) => updateHotel(index, 'category', event.target.value)} placeholder="e.g. 4-star" /></label>
+                  <label className="hotel-editor-field">Map URL<input type="url" value={hotel.map_url || ''} onChange={(event) => updateHotel(index, 'map_url', event.target.value)} placeholder="https://maps.google.com/..." /></label>
+                  <label className="check-row hotel-similar-toggle"><input type="checkbox" checked={hotel.is_or_similar === true} onChange={(event) => updateHotel(index, 'is_or_similar', event.target.checked)} /><span><strong>“or similar”</strong><small>Show that an equivalent hotel may be provided.</small></span></label>
+                </div>
+              </article>
+            ))}
+          </section>
           <div className="admin-field pricing-field itinerary-pdf-field">
             <span>Itinerary PDF</span>
             <input type="file" accept=".pdf,application/pdf" disabled={pdfUploading || saving} onChange={chooseItineraryPdf} />
@@ -1530,7 +1653,7 @@ function PackageForm() {
           </div>
           </div>}
           {activeTab === 5 && <div className="form-section"><div className="form-section-heading"><span>06</span><div><h2>Preview & publish</h2><p>Review the package and choose its publication status.</p></div></div><div className="package-preview"><img src={coverSource} alt="" /><div><span>{selectedDestinations.length ? selectedDestinations.map((item) => item.name).join(', ') : 'Destination'}</span><h3>{form.name || 'Untitled package'}</h3>{renderAdminDescriptionPreview(form.short_description)}{(form.route?.trim() || form.starting_locations?.trim()) && <div className="preview-route-meta">{form.route?.trim() && <small>{form.route.trim()}</small>}{form.starting_locations?.trim() && <small className="preview-starting-badge">{form.starting_locations.trim()}</small>}</div>}<div><strong className={isEmptyPrice(form.price) ? 'call-for-price' : undefined}>{formatAdminPackagePrice(form.price)}</strong><small>{form.duration_days || '—'} days / {form.duration_nights === '' ? '—' : form.duration_nights} nights</small></div></div></div><div className="publish-options"><label className="check-row"><input type="checkbox" checked={!!form.is_featured} onChange={(event) => setValue('is_featured', event.target.checked)} /><span><strong>Featured package</strong><small>Only published packages with published destinations are eligible for public display.</small></span></label><label className="check-row"><input type="checkbox" checked={!!form.is_trending} onChange={(event) => setValue('is_trending', event.target.checked)} /><span><strong>Trending package</strong><small>Highlight this published package on the homepage hero.</small></span></label><Field label="Publication status"><select value={form.status} onChange={(event) => setValue('status', event.target.value)}><option value="draft">Draft / Unpublished</option><option value="published">Published</option><option value="archived">Archived</option></select></Field><Field label="Sort order (Packages page)"><input type="number" step="1" value={form.sort_order ?? 0} onChange={(event) => setValue('sort_order', event.target.value)} /></Field><Field label="Featured order (Homepage)"><input type="number" step="1" value={form.featured_order ?? 0} onChange={(event) => setValue('featured_order', event.target.value)} /></Field></div></div>}
-          <div className="form-navigation"><button type="button" className="admin-secondary" disabled={activeTab === 0 || saving || uploading || pdfUploading || dayPhotoUploading !== null} onClick={() => setActiveTab((value) => value - 1)}><ChevronLeft size={16} />Back</button>{activeTab < tabs.length - 1 ? <button type="button" className="admin-primary" disabled={uploading || pdfUploading || dayPhotoUploading !== null} onClick={() => setActiveTab((value) => value + 1)}>Continue<ArrowRight size={16} /></button> : <button type="button" className="admin-primary" onClick={save} disabled={saving || uploading || pdfUploading || dayPhotoUploading !== null}>{saving ? 'Saving…' : uploading || pdfUploading || dayPhotoUploading !== null ? 'Uploading…' : <><Check size={16} />Save package</>}</button>}</div>
+          <div className="form-navigation"><button type="button" className="admin-secondary" disabled={activeTab === 0 || saving || uploading || pdfUploading || dayPhotoUploading !== null || hotelPhotoUploading !== null} onClick={() => setActiveTab((value) => value - 1)}><ChevronLeft size={16} />Back</button>{activeTab < tabs.length - 1 ? <button type="button" className="admin-primary" disabled={uploading || pdfUploading || dayPhotoUploading !== null || hotelPhotoUploading !== null} onClick={() => setActiveTab((value) => value + 1)}>Continue<ArrowRight size={16} /></button> : <button type="button" className="admin-primary" onClick={save} disabled={saving || uploading || pdfUploading || dayPhotoUploading !== null || hotelPhotoUploading !== null}>{saving ? 'Saving…' : uploading || pdfUploading || dayPhotoUploading !== null || hotelPhotoUploading !== null ? 'Uploading…' : <><Check size={16} />Save package</>}</button>}</div>
         </section>
       </div>
     </>

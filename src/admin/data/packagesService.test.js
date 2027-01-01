@@ -65,15 +65,21 @@ describe('packages service', () => {
     const imageEq = vi.fn(() => ({ order: imageOrder }))
     const imageIn = vi.fn(() => ({ order: imageOrder }))
     const imageSelect = vi.fn(() => ({ eq: imageEq, in: imageIn }))
+    const hotelRows = [{ id: 'hotel-id', sort_order: 0, name: 'Sea View Resort' }]
+    const hotelOrder = vi.fn().mockResolvedValue({ data: hotelRows, error: null })
+    const hotelEq = vi.fn(() => ({ order: hotelOrder }))
+    const hotelSelect = vi.fn(() => ({ eq: hotelEq }))
     supabaseMock.from.mockImplementation((table) => {
       if (table === 'packages') return { select: packageSelect }
       if (table === 'itinerary_days') return { select: daySelect }
+      if (table === 'package_hotels') return { select: hotelSelect }
       return { select: imageSelect }
     })
 
     await expect(fetchPackageWithItinerary(packageRow.id)).resolves.toEqual({
       package: { ...packageRow, destinations: [], destination_ids: [] },
       itinerary: days,
+      hotels: hotelRows,
       batches: [],
       images: [],
       coverImage: null,
@@ -84,6 +90,9 @@ describe('packages service', () => {
     expect(dayOrder).toHaveBeenCalledWith('day_number', { ascending: true })
     expect(daySelect).toHaveBeenCalledWith('id, package_id, day_number, title, description, overnight_location, image_url, highlights, stay, meals')
     expect(imageEq).toHaveBeenCalledWith('package_id', packageRow.id)
+    expect(hotelSelect).toHaveBeenCalledWith('id, package_id, sort_order, image_url, nights, city, name, is_or_similar, day_label, meals, category, map_url')
+    expect(hotelEq).toHaveBeenCalledWith('package_id', packageRow.id)
+    expect(hotelOrder).toHaveBeenCalledWith('sort_order', { ascending: true })
   })
 
   it('saves a package and itinerary together through the transactional RPC', async () => {
@@ -99,6 +108,17 @@ describe('packages service', () => {
       inclusions: ['Stay'],
       is_featured: true,
       price: '',
+      hotels: [{
+        image_url: 'https://cdn.test/hotel-room.jpg',
+        nights: '3 nights',
+        city: 'Goa',
+        name: 'Sea View Resort',
+        is_or_similar: true,
+        day_label: 'Day 2 to 4',
+        meals: 'Breakfast',
+        category: '4-star',
+        map_url: 'https://maps.google.com/?q=sea-view',
+      }],
     }, [
       {
         title: 'Arrival',
@@ -141,6 +161,21 @@ describe('packages service', () => {
         },
         { day_number: 2, image_url: null, highlights: null, stay: null, meals: null },
       ],
+    })
+    expect(supabaseMock.rpc).toHaveBeenCalledWith('save_admin_package_hotels', {
+      p_package_id: 'new-package-id',
+      p_hotels: [{
+        sort_order: 0,
+        image_url: 'https://cdn.test/hotel-room.jpg',
+        nights: '3 nights',
+        city: 'Goa',
+        name: 'Sea View Resort',
+        is_or_similar: true,
+        day_label: 'Day 2 to 4',
+        meals: 'Breakfast',
+        category: '4-star',
+        map_url: 'https://maps.google.com/?q=sea-view',
+      }],
     })
   })
 

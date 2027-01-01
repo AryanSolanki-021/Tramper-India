@@ -227,9 +227,26 @@ describe('public travel service', () => {
       }],
       error: null,
     })
+    const hotelQuery = createQuery({
+      data: [{
+        id: 'hotel-one',
+        sort_order: 0,
+        image_url: 'https://cdn.test/hotel-room.jpg',
+        nights: '3 nights',
+        city: 'Goa',
+        name: 'Sea View Resort',
+        is_or_similar: true,
+        day_label: 'Day 2 to 4',
+        meals: 'Breakfast',
+        category: '4-star',
+        map_url: 'https://maps.google.com/?q=sea-view',
+      }],
+      error: null,
+    })
     supabaseMock.from.mockImplementation((table) => {
       if (table === 'packages') return packageQuery
       if (table === 'package_images') return imageQuery
+      if (table === 'package_hotels') return hotelQuery
       return itineraryQuery
     })
 
@@ -250,7 +267,22 @@ describe('public travel service', () => {
         stay: 'Houseboat',
         meals: 'Dinner',
       }],
+      hotels: [{
+        id: 'hotel-one',
+        sortOrder: 0,
+        imageUrl: 'https://cdn.test/hotel-room.jpg',
+        nights: '3 nights',
+        city: 'Goa',
+        name: 'Sea View Resort',
+        isOrSimilar: true,
+        dayLabel: 'Day 2 to 4',
+        meals: 'Breakfast',
+        category: '4-star',
+        mapUrl: 'https://maps.google.com/?q=sea-view',
+      }],
     }))
+    expect(hotelQuery.select).toHaveBeenCalledWith('id, package_id, sort_order, image_url, nights, city, name, is_or_similar, day_label, meals, category, map_url')
+    expect(hotelQuery.order).toHaveBeenCalledWith('sort_order', { ascending: true })
     expect(item).not.toHaveProperty('departures')
     expect(supabaseMock.from).not.toHaveBeenCalledWith('package_departures')
   })

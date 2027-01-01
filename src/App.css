@@ -1119,6 +1119,25 @@ body { overflow-x: clip; }
 
 .package-notes-section { background: var(--bg-elevated); padding-block: 12px 28px; }
 .package-hotels-section { padding-block: 12px; }
+.package-hotels-title { margin: 6px 0 18px; color: var(--ink); font-size: clamp(24px, 2.8vw, 30px); line-height: 1.15; }
+.package-hotel-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.package-hotel-card { min-width: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); box-shadow: var(--shadow); }
+.package-hotel-photo-wrap { position: relative; overflow: hidden; aspect-ratio: 16 / 10; background: var(--bg-muted); }
+.package-hotel-photo-wrap img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.package-hotel-nights { position: absolute; top: 12px; left: 12px; z-index: 1; border-radius: 999px; padding: 6px 10px; background: rgba(25, 24, 22, .82); color: #fff; font-size: 10px; font-weight: 700; }
+.package-hotel-nights.standalone { position: static; display: inline-flex; align-self: flex-start; background: var(--bg-muted); color: var(--orange-text); }
+.package-hotel-similar-room { position: absolute; right: 10px; bottom: 10px; border-radius: 4px; padding: 4px 7px; background: rgba(25, 24, 22, .64); color: #fff; font-size: 9px; }
+.package-hotel-card-body { display: flex; flex-direction: column; align-items: flex-start; gap: 9px; padding: 15px 16px 16px; }
+.package-hotel-meta { display: flex; flex-wrap: wrap; gap: 6px 10px; color: var(--muted); font-size: 10px; font-weight: 700; }
+.package-hotel-meta span + span::before { content: "·"; margin-right: 10px; color: var(--orange-text); }
+.package-hotel-card h3 { margin: 0; color: var(--ink); font-family: var(--heading); font-size: 18px; line-height: 1.25; overflow-wrap: anywhere; }
+.package-hotel-card h3 span { margin-left: 5px; color: var(--muted); font-family: inherit; font-size: 11px; font-weight: 500; }
+.package-hotel-category { color: var(--orange-text); font-size: 10px; font-weight: 700; }
+.package-hotel-meals { display: flex; align-items: flex-start; gap: 7px; margin: 0; color: var(--muted); font-size: 11px; line-height: 1.45; }
+.package-hotel-meals svg { flex: 0 0 auto; color: var(--orange-text); }
+.package-hotel-map-link { display: inline-flex; align-items: center; gap: 7px; margin-top: 2px; border: 1px solid var(--line); border-radius: 7px; padding: 8px 10px; color: var(--orange-text); font-size: 11px; font-weight: 700; text-decoration: none; transition: background 150ms ease, border-color 150ms ease; }
+.package-hotel-map-link:hover, .package-hotel-map-link:focus-visible { border-color: var(--orange-text); background: var(--bg-muted); }
+.package-hotel-map-link:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
 .package-notes-card { max-width: 920px; border: 1px solid var(--line); border-radius: 14px; padding: clamp(16px, 2.2vw, 20px) clamp(18px, 3vw, 26px); background: var(--surface); }
 .package-notes-card h2 { margin: 6px 0 10px; color: var(--ink); font-size: clamp(24px, 2.8vw, 30px); line-height: 1.15; }
 .package-notes-card ul { display: grid; gap: 6px; margin: 0; padding-left: 20px; list-style: disc; color: var(--muted); font-size: 13px; line-height: 1.55; }
@@ -1137,6 +1156,7 @@ body { overflow-x: clip; }
 
 @media (max-width: 900px) {
   .package-overview-layout { grid-template-columns: minmax(0, 1.1fr) minmax(250px, .9fr); gap: 24px; }
+  .package-hotel-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 680px) {
   .package-detail-hero { min-height: 360px; padding: 48px 0 28px; background-position: 55% center; }
@@ -1153,6 +1173,7 @@ body { overflow-x: clip; }
   .package-journey-highlights { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .package-price-card { border-radius: 13px; }
   .package-detail-lists { grid-template-columns: minmax(0, 1fr); }
+  .package-hotel-grid { grid-template-columns: minmax(0, 1fr); gap: 12px; }
   .package-detail-gallery { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .package-detail-gallery img { border-radius: 10px; }
   .package-detail-lists article { padding: 16px; }
