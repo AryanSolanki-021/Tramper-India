@@ -250,8 +250,8 @@ html { scroll-behavior: smooth; }
 .moving-row { display: flex; width: max-content; gap: 12px; }
 .moving-row button { width: 300px; height: 220px; flex: 0 0 300px; overflow: hidden; border: 0; border-radius: 12px; padding: 0; background: var(--gallery-placeholder); cursor: zoom-in; }
 .moving-row button img { width: 100%; height: 100%; object-fit: cover; }
-.moving-row-one { animation: gallery-left 36s linear infinite; }
-.moving-row-two { animation: gallery-right 42s linear infinite; transform: translateX(-50%); }
+.moving-row-one { animation: gallery-left var(--marquee-duration, 36s) linear infinite; }
+.moving-row-two { animation: gallery-right var(--marquee-duration, 42s) linear infinite; transform: translateX(-50%); }
 .moving-row button:hover img { transform: scale(1.04); }
 .moving-gallery.is-paused .moving-row { animation-play-state: paused; }
 @keyframes gallery-left { from { transform: translateX(0); } to { transform: translateX(-50%); } }

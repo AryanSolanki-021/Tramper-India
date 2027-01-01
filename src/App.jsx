@@ -945,9 +945,15 @@ function Gallery() {
     })
   }, { scope: sectionRef })
 
-  const rowOne = [...images, ...images]
-  const rowTwo = [...images].reverse()
-  const doubledRowTwo = [...rowTwo, ...rowTwo]
+  const rowSplitIndex = Math.ceil(images.length / 2)
+  const rowOneItems = images.length > 1 ? images.slice(0, rowSplitIndex) : images
+  const rowTwoItems = images.length > 1
+    ? images.slice(rowSplitIndex).reverse()
+    : [...images].reverse()
+  const rowOne = [...rowOneItems, ...rowOneItems]
+  const doubledRowTwo = [...rowTwoItems, ...rowTwoItems]
+  const rowOneDuration = `${Math.max(24, rowOneItems.length * 6)}s`
+  const rowTwoDuration = `${Math.max(24, rowTwoItems.length * 6)}s`
 
   return (
     <section className="section gallery-section" ref={sectionRef}>
@@ -956,8 +962,8 @@ function Gallery() {
         {loading ? <p className="empty-content" role="status">Loading published Gallery images…</p>
           : error ? <p className="empty-content" role="alert">Gallery images are temporarily unavailable.</p>
             : images.length ? <div className={paused ? 'moving-gallery is-paused' : 'moving-gallery'}>
-              <div className="moving-row moving-row-one">{rowOne.map((image, index) => <button type="button" key={`row-one-${image.id}-${index}`} onClick={() => setLightboxIndex(index % images.length)} aria-label={`Open ${image.alt_text}`}><img src={optimizeCloudinaryUrl(image.secure_url, 400)} alt={image.alt_text} width="300" height="220" loading="lazy" decoding="async" /></button>)}</div>
-              <div className="moving-row moving-row-two">{doubledRowTwo.map((image, index) => <button type="button" key={`row-two-${image.id}-${index}`} onClick={() => setLightboxIndex(images.findIndex((item) => item.id === image.id))} aria-label={`Open ${image.alt_text}`}><img src={optimizeCloudinaryUrl(image.secure_url, 400)} alt={image.alt_text} width="300" height="220" loading="lazy" decoding="async" /></button>)}</div>
+              <div className="moving-row moving-row-one" style={{ '--marquee-duration': rowOneDuration }}>{rowOne.map((image, index) => <button type="button" key={`row-one-${image.id}-${index}`} onClick={() => setLightboxIndex(images.findIndex((item) => item.id === image.id))} aria-label={`Open ${image.alt_text}`}><img src={optimizeCloudinaryUrl(image.secure_url, 400)} alt={image.alt_text} width="300" height="220" loading="lazy" decoding="async" /></button>)}</div>
+              <div className="moving-row moving-row-two" style={{ '--marquee-duration': rowTwoDuration }}>{doubledRowTwo.map((image, index) => <button type="button" key={`row-two-${image.id}-${index}`} onClick={() => setLightboxIndex(images.findIndex((item) => item.id === image.id))} aria-label={`Open ${image.alt_text}`}><img src={optimizeCloudinaryUrl(image.secure_url, 400)} alt={image.alt_text} width="300" height="220" loading="lazy" decoding="async" /></button>)}</div>
             </div> : <p className="empty-content" role="status">Published Gallery images will appear here.</p>}
         <div className="section-link"><Link className="text-link" to="/gallery">Visit the gallery <ArrowRight size={17} /></Link></div>
       </div>
