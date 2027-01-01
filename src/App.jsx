@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { createContext, lazy, Suspense, useContext, useEffect, useRef, useState } from 'react'
 import {
   ArrowRight,
   CalendarDays,
@@ -92,6 +92,7 @@ gsap.registerPlugin(ScrollTrigger)
 const AdminApp = lazy(() => import('./admin/AdminApp'))
 const currentYear = new Date().getFullYear()
 const THEME_STORAGE_KEY = 'tramper-theme'
+const PackageActionContext = createContext(null)
 
 function getInitialTheme() {
   if (typeof document !== 'undefined') {
@@ -139,6 +140,25 @@ const HERO_REVIEWS_SUMMARY = {
   reviewCount: '729',
 }
 
+function GoogleRatingBadge() {
+  return (
+    <Link
+      className="hero-reviews-badge"
+      to="/#reviews"
+      aria-label={`Rated ${HERO_REVIEWS_SUMMARY.rating} out of 5 from ${HERO_REVIEWS_SUMMARY.reviewCount} Google reviews — read reviews`}
+    >
+      <span className="hero-reviews-stars" aria-hidden="true">
+        {Array.from({ length: 5 }, (_, index) => (
+          <Star key={index} size={16} fill="currentColor" strokeWidth={0} />
+        ))}
+      </span>
+      <strong>{HERO_REVIEWS_SUMMARY.rating}</strong>
+      <span className="hero-reviews-divider" aria-hidden="true">·</span>
+      <span>{HERO_REVIEWS_SUMMARY.reviewCount} Google reviews</span>
+    </Link>
+  )
+}
+
 function Logo() {
   return (
     <Link className="logo" to="/" aria-label="TRAMPER India home">
@@ -156,6 +176,51 @@ function NavbarLogo() {
     >
       <img className="navbar-logo-image" src={horizontalLogo} alt="TRAMPER India — Go Somewhere New" width="866" height="288" decoding="async" />
     </Link>
+  )
+}
+
+function MobileActionBar({ packageAction }) {
+  const { settings } = usePublicCompanySettings()
+  const location = useLocation()
+  useEffect(() => {
+    const isPublicPage = !location.pathname.startsWith('/admin')
+    document.body.classList.toggle('has-mobile-action-bar', isPublicPage)
+    return () => document.body.classList.remove('has-mobile-action-bar')
+  }, [location.pathname])
+  if (location.pathname.startsWith('/admin')) return null
+
+  const phoneHref = buildTelephoneHref(settings.contactPhone)
+  const baseWhatsAppUrl = buildWhatsAppUrl(settings.whatsappNumber)
+  const message = packageAction
+    ? `Hi, I'm interested in ${packageAction.name}.`
+    : 'Hi, I would like to plan a trip with TRAMPER India.'
+  const whatsappHref = baseWhatsAppUrl
+    ? `${baseWhatsAppUrl}?text=${encodeURIComponent(message)}`
+    : ''
+  const enquiryState = packageAction
+    ? {
+        enquiry: {
+          source: 'package_detail',
+          packageId: packageAction.id,
+          packageSlug: packageAction.slug,
+        },
+      }
+    : undefined
+  const rate = packageAction?.startingPrice && packageAction.startingPrice !== 'Call for price'
+    ? packageAction.startingPrice
+    : 'Call for price'
+
+  return (
+    <nav className="mobile-action-bar" aria-label="Quick contact actions">
+      {packageAction && <div className="mobile-action-rate"><span>{packageAction.name}</span><strong>{rate}</strong></div>}
+      {phoneHref
+        ? <a className="mobile-action-button mobile-action-call" href={phoneHref}><Phone size={17} aria-hidden="true" />Call</a>
+        : <Link className="mobile-action-button mobile-action-call" to="/contact"><Phone size={17} aria-hidden="true" />Call</Link>}
+      {whatsappHref
+        ? <a className="mobile-action-button mobile-action-whatsapp" href={whatsappHref} target="_blank" rel="noopener noreferrer"><MessageCircle size={17} aria-hidden="true" />WhatsApp</a>
+        : <Link className="mobile-action-button mobile-action-whatsapp" to="/contact"><MessageCircle size={17} aria-hidden="true" />WhatsApp</Link>}
+      <Link className="mobile-action-button mobile-action-enquire" to="/contact" state={enquiryState}><ArrowRight size={17} aria-hidden="true" />Enquire</Link>
+    </nav>
   )
 }
 
@@ -479,24 +544,7 @@ function Hero() {
           <Link className="button button-outline-light" to="/#about">About TRAMPER <ArrowRight size={17} /></Link>
         </div>
         <div className="hero-meta-row">
-          <a
-            className="hero-reviews-badge"
-            href="#reviews"
-            onClick={(event) => {
-              event.preventDefault()
-              document.getElementById('reviews')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-            }}
-            aria-label={`Rated ${HERO_REVIEWS_SUMMARY.rating} out of 5 from ${HERO_REVIEWS_SUMMARY.reviewCount} Google reviews — jump to reviews`}
-          >
-            <span className="hero-reviews-stars" aria-hidden="true">
-              {Array.from({ length: 5 }, (_, index) => (
-                <Star key={index} size={16} fill="currentColor" strokeWidth={0} />
-              ))}
-            </span>
-            <strong>{HERO_REVIEWS_SUMMARY.rating}</strong>
-            <span className="hero-reviews-divider" aria-hidden="true">·</span>
-            <span>{HERO_REVIEWS_SUMMARY.reviewCount} Google reviews</span>
-          </a>
+          <GoogleRatingBadge />
           {activeTrending && (
             <Link
               className="hero-trending-pill"
@@ -1103,10 +1151,10 @@ function Home() {
   const location = useLocation()
 
   useEffect(() => {
-    if (location.pathname !== '/' || location.hash !== '#about') return undefined
+    if (location.pathname !== '/' || !['#about', '#reviews'].includes(location.hash)) return undefined
 
-    const aboutSection = document.getElementById('about')
-    if (!aboutSection) return undefined
+    const targetSection = document.getElementById(location.hash.slice(1))
+    if (!targetSection) return undefined
 
     let observer
     let settleTimer
@@ -1120,17 +1168,17 @@ function Home() {
       window.removeEventListener('pointerdown', stopTracking)
       window.removeEventListener('keydown', stopTracking)
     }
-    const scrollToAbout = () => aboutSection.scrollIntoView({ block: 'start' })
+    const scrollToTarget = () => targetSection.scrollIntoView({ block: 'start' })
     const frame = window.requestAnimationFrame(() => {
-      scrollToAbout()
+      scrollToTarget()
       if (typeof ResizeObserver === 'undefined') return
 
       observer = new ResizeObserver(() => {
-        scrollToAbout()
+        scrollToTarget()
         window.clearTimeout(settleTimer)
         settleTimer = window.setTimeout(stopTracking, 1000)
       })
-      for (let section = aboutSection.previousElementSibling; section; section = section.previousElementSibling) {
+      for (let section = targetSection.previousElementSibling; section; section = section.previousElementSibling) {
         observer.observe(section)
       }
       settleTimer = window.setTimeout(stopTracking, 1000)
@@ -1154,7 +1202,7 @@ function StarterPage({ title, eyebrow, copy }) {
 }
 
 function ContactPage() {
-  const { settings, error } = usePublicCompanySettings()
+  const { settings, loading: settingsLoading, error } = usePublicCompanySettings()
   const location = useLocation()
   const routeEnquiry = location.state?.enquiry || null
   const packageSlug = routeEnquiry?.packageSlug || ''
@@ -1280,7 +1328,7 @@ function ContactPage() {
                 )
               })}
             </div>}
-            {!error && contactMethods.length === 0 && <p className="contact-empty">Contact information has not been added yet.</p>}
+            {!settingsLoading && !error && contactMethods.length === 0 && <p className="contact-empty">Contact information has not been added yet.</p>}
             <CompanySocialLinks settings={settings} />
             <Link className="button contact-back-home" to="/">Back home <ArrowRight size={17} /></Link>
           </aside>
@@ -1389,11 +1437,13 @@ function parseHotelOptions(value) {
 
 function PackageDetailsPage() {
   const { slug } = useParams()
+  const setMobilePackage = useContext(PackageActionContext)
   const [item, setItem] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
   const [loadedSlug, setLoadedSlug] = useState('')
+  const [similarTrips, setSimilarTrips] = useState(null)
   useEffect(() => {
     let active = true
     getPackageBySlug(slug)
@@ -1418,6 +1468,36 @@ function PackageDetailsPage() {
     return () => { active = false }
   }, [slug, attempt])
 
+  useEffect(() => {
+    const packageAction = item && loadedSlug === slug && !loading && !error
+      ? { id: item.id, slug: item.slug, name: item.name, startingPrice: item.startingPrice }
+      : null
+    setMobilePackage?.(packageAction)
+    return () => setMobilePackage?.(null)
+  }, [error, item, loadedSlug, loading, setMobilePackage, slug])
+
+  useEffect(() => {
+    if (!item || !item.destinationId || loadedSlug !== slug || loading || error) {
+      return undefined
+    }
+    let active = true
+    getPackagesByDestination(item.destinationId)
+      .then((packages) => {
+        if (active) {
+          setSimilarTrips({
+            packageId: item.id,
+            packages: packages.filter((candidate) => candidate.id !== item.id).slice(0, 3),
+            error: false,
+          })
+        }
+      })
+      .catch((loadError) => {
+        console.error('Unable to load similar trips.', loadError)
+        if (active) setSimilarTrips({ packageId: item.id, packages: [], error: true })
+      })
+    return () => { active = false }
+  }, [error, item, loadedSlug, loading, slug])
+
   function retry() {
     setLoading(true)
     setError('')
@@ -1432,6 +1512,9 @@ function PackageDetailsPage() {
   }
   if (!item) return <StarterPage eyebrow="404" title="Package not found" copy="This package is unavailable or the link may be incorrect." />
 
+  const currentSimilarTrips = similarTrips?.packageId === item.id ? similarTrips : null
+  const similarPackages = currentSimilarTrips?.packages || []
+  const similarTripsError = currentSimilarTrips?.error || false
   const image = packageImageSource(item)
   const heroBackground = image ? `url("${image}")` : 'linear-gradient(135deg, #6d5948, #241a13)'
   const pricingTerms = parseTextEntries(item.pricingTerms)
@@ -1440,9 +1523,6 @@ function PackageDetailsPage() {
   const hotelOptions = parseHotelOptions(item.hotelOptions)
   const packageDestinations = getPackageDestinationEntries(item)
   const destinationNamesLabel = packageDestinations.map((dest) => dest.name).join(', ')
-  const headingDestination = packageDestinations.length > 1
-    ? packageDestinations.map((dest) => dest.name).join(', ')
-    : item.destination
   const enquiryState = {
     source: 'package_detail',
     packageId: item.id,
@@ -1451,9 +1531,8 @@ function PackageDetailsPage() {
   const durationLabel = `${item.durationDays ?? '—'} days / ${item.durationNights ?? '—'} nights`
   const startingPrice = item.startingPrice
   const callForPrice = startingPrice === 'Call for price'
-  const hasUpcomingDepartures = item.departureType === 'fixed' && item.upcomingDepartures.length > 0
   const hasItinerary = item.itinerary.length > 0
-  const showSideBySideItineraryDepartures = hasUpcomingDepartures && hasItinerary
+  const showPriceBasis = !callForPrice && startingPrice !== 'Dates to be announced' && item.priceBasis
   const itineraryList = (
     <div className="package-itinerary">
       {item.itinerary.map((day, index) => {
@@ -1489,16 +1568,23 @@ function PackageDetailsPage() {
             {item.shortDescription && <DescriptionContent value={item.shortDescription} listClassName="package-hero-bullets" />}
             <div className="package-hero-facts">
               <span><CalendarDays size={16} aria-hidden="true" />{durationLabel}</span>
-              <span>{callForPrice ? <strong>Call for price</strong> : <><strong>Starting from</strong> {startingPrice}{item.priceBasis ? ` · ${item.priceBasis}` : ''}</>}</span>
             </div>
+            <GoogleRatingBadge />
             <Link className="button package-hero-cta" to="/contact" state={{ enquiry: enquiryState }}>Enquire now <ArrowRight size={16} /></Link>
           </div>
         </section>
-        <section className="section package-about-section">
+        {item.galleryImages.length > 0 && <section className="section package-gallery-section"><div className="container"><SectionHeading eyebrow="IN PICTURES" title={<>Journey <em>Gallery</em></>} /><div className="package-detail-gallery">{item.galleryImages.map((photo) => <img key={photo.cloudinary_public_id || photo.secure_url} src={optimizeCloudinaryUrl(photo.secure_url, 800)} alt={photo.alt_text || item.name} width="800" height="600" loading="lazy" decoding="async" />)}</div></div></section>}
+        <nav className="package-section-jump" aria-label="Package sections">
+          {hasItinerary && <a href="#plan">Plan</a>}
+          {hotelOptions.length > 0 && <a href="#hotels">Hotels</a>}
+          {(item.inclusions.length > 0 || item.exclusions.length > 0) && <a href="#included">Included</a>}
+          <a href="#dates">Dates</a>
+        </nav>
+        <section className="section package-about-section" id="dates">
           <div className="container package-overview-layout">
             <article className="package-about-copy">
-              <span className="eyebrow">ABOUT THIS JOURNEY</span>
-              <h2>Experience {headingDestination}</h2>
+              <span className="eyebrow">ABOUT THIS TRIP</span>
+              <h2>About this trip</h2>
               <DescriptionContent value={item.detailedDescription || item.shortDescription} listClassName="package-description-bullets" />
               <ul className="package-journey-highlights" aria-label="Package highlights">
                 {packageDestinations.length > 0 && (
@@ -1532,7 +1618,7 @@ function PackageDetailsPage() {
               <strong className={`package-price${callForPrice ? ' call-for-price' : ''}`}>{startingPrice}</strong>
               <div className="package-price-facts">
                 <span><small>Duration</small>{durationLabel}</span>
-                {item.priceBasis && <span><small>Price basis</small>{item.priceBasis}</span>}
+                {showPriceBasis && <span><small>Price basis</small>{item.priceBasis}</span>}
               </div>
               <Link className="button" to="/contact" state={{ enquiry: enquiryState }}>Enquire now <ArrowRight size={16} /></Link>
               {item.itineraryPdfUrl && (
@@ -1554,29 +1640,7 @@ function PackageDetailsPage() {
             </aside>
           </div>
         </section>
-        {showSideBySideItineraryDepartures && (
-          <section className="section package-itinerary-departures-section">
-            <div className="container package-itinerary-departures-grid">
-              <div className="package-itinerary-column">
-                <SectionHeading eyebrow="THE JOURNEY" title={<>Your <em>Itinerary</em></>} />
-                {itineraryList}
-              </div>
-              <aside className="package-departures-column" aria-label="Upcoming departures">
-                <SectionHeading eyebrow="SCHEDULED JOURNEYS" title={<>Upcoming <em>Departures</em></>} />
-                <DepartureCalendar
-                  key={item.id}
-                  batches={item.upcomingDepartures}
-                  packagePrice={item.price}
-                  priceBasis={item.priceBasis}
-                  durationDays={item.durationDays}
-                  durationNights={item.durationNights}
-                  enquiryState={enquiryState}
-                />
-              </aside>
-            </div>
-          </section>
-        )}
-        {!showSideBySideItineraryDepartures && item.departureType === 'fixed' && (
+        {item.departureType === 'fixed' && (
           <section className="section upcoming-departures-section">
             <div className="container">
               <SectionHeading eyebrow="SCHEDULED JOURNEYS" title={<>Upcoming <em>Departures</em></>} />
@@ -1601,16 +1665,16 @@ function PackageDetailsPage() {
             </div>
           </section>
         )}
-        {!showSideBySideItineraryDepartures && hasItinerary && (
-          <section className="section package-itinerary-section">
+        {hasItinerary && (
+          <section className="section package-itinerary-section" id="plan">
             <div className="container">
-              <SectionHeading eyebrow="THE JOURNEY" title={<>Your <em>Itinerary</em></>} />
+              <SectionHeading eyebrow="THE JOURNEY" title={<>Day <em>Plan</em></>} />
               {itineraryList}
             </div>
           </section>
         )}
         {hotelOptions.length > 0 && (
-          <section className="section package-notes-section package-hotels-section">
+          <section className="section package-notes-section package-hotels-section" id="hotels">
             <div className="container package-notes-card">
               <span className="eyebrow">STAYS &amp; ACCOMMODATION</span>
               <h2>Hotel Options</h2>
@@ -1629,16 +1693,25 @@ function PackageDetailsPage() {
             </div>
           </section>
         )}
-        {item.galleryImages.length > 0 && <section className="section package-gallery-section"><div className="container"><SectionHeading eyebrow="IN PICTURES" title={<>Journey <em>Gallery</em></>} /><div className="package-detail-gallery">{item.galleryImages.map((photo) => <img key={photo.cloudinary_public_id || photo.secure_url} src={optimizeCloudinaryUrl(photo.secure_url, 800)} alt={photo.alt_text || item.name} width="800" height="600" loading="lazy" decoding="async" />)}</div></div></section>}
+        {(item.inclusions.length > 0 || item.exclusions.length > 0) && <section className="section package-inclusions-section" id="included"><div className="container package-detail-lists">
+          {item.inclusions.length > 0 && <article><span className="eyebrow">WHAT'S INCLUDED</span><ul className="package-inclusion-list">{item.inclusions.map((entry, index) => <li key={`${entry}-${index}`}><Check size={17} aria-hidden="true" /><span>{entry}</span></li>)}</ul></article>}
+          {item.exclusions.length > 0 && <article><span className="eyebrow">NOT INCLUDED</span><ul className="package-exclusion-list">{item.exclusions.map((entry, index) => <li key={`${entry}-${index}`}><Minus size={17} aria-hidden="true" /><span>{entry}</span></li>)}</ul></article>}
+        </div></section>}
         {travelNotes.length > 0 && <section className="section package-notes-section"><div className="container package-notes-card">
           <span className="eyebrow">IMPORTANT TRAVEL INFORMATION</span>
           <h2>Before you travel</h2>
           <ul>{travelNotes.map((note, index) => <li key={`${note}-${index}`}>{note}</li>)}</ul>
         </div></section>}
-        {(item.inclusions.length > 0 || item.exclusions.length > 0) && <section className="section package-inclusions-section"><div className="container package-detail-lists">
-          {item.inclusions.length > 0 && <article><span className="eyebrow">WHAT'S INCLUDED</span><ul className="package-inclusion-list">{item.inclusions.map((entry, index) => <li key={`${entry}-${index}`}><Check size={17} aria-hidden="true" /><span>{entry}</span></li>)}</ul></article>}
-          {item.exclusions.length > 0 && <article><span className="eyebrow">NOT INCLUDED</span><ul className="package-exclusion-list">{item.exclusions.map((entry, index) => <li key={`${entry}-${index}`}><Minus size={17} aria-hidden="true" /><span>{entry}</span></li>)}</ul></article>}
-        </div></section>}
+        {currentSimilarTrips && <section className="section similar-trips-section">
+          <div className="container">
+            <SectionHeading eyebrow="KEEP EXPLORING" title={<>Similar <em>Trips</em></>} />
+            {similarTripsError
+              ? <p className="empty-content" role="status">Similar trips are temporarily unavailable.</p>
+              : similarPackages.length
+                ? <div className="catalog-grid">{similarPackages.map((trip) => <PackageCard key={trip.id} item={trip} />)}</div>
+                : <p className="empty-content" role="status">No similar trips are available right now.</p>}
+          </div>
+        </section>}
       </main>
       <Footer />
     </>
@@ -1895,8 +1968,10 @@ function PrivacyNoticePage() {
   )
 }
 
-function App() {
-  return <BrowserRouter><PublicCompanySettingsProvider><Routes>
+function AppRoutes() {
+  const [packageAction, setPackageAction] = useState(null)
+  return <PackageActionContext.Provider value={setPackageAction}>
+    <Routes>
     <Route path="/admin/*" element={<Suspense fallback={null}><AdminApp /></Suspense>} />
     <Route path="/" element={<Home />} />
     <Route path="/packages" element={<PackagesPage />} />
@@ -1909,7 +1984,13 @@ function App() {
     <Route path="/privacy" element={<PrivacyNoticePage />} />
     <Route path="/terms" element={<StarterPage eyebrow="TRAMPER INDIA" title="Terms and conditions" copy="Terms content will be supplied before launch." />} />
     <Route path="*" element={<StarterPage eyebrow="404" title="That trail ends here" copy="The page you are looking for could not be found." />} />
-  </Routes></PublicCompanySettingsProvider></BrowserRouter>
+    </Routes>
+    <MobileActionBar packageAction={packageAction} />
+  </PackageActionContext.Provider>
+}
+
+function App() {
+  return <BrowserRouter><PublicCompanySettingsProvider><AppRoutes /></PublicCompanySettingsProvider></BrowserRouter>
 }
 
 export default App

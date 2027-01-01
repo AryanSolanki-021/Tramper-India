@@ -345,7 +345,7 @@ html { scroll-behavior: smooth; }
 .starter-page > p { max-width: 500px; margin-bottom: 30px; color: var(--muted); line-height: 1.7; }
 .starter-page.public-loading-page { display: flex; min-height: 62vh; align-items: center; justify-content: center; flex-direction: column; gap: 12px; padding: clamp(56px, 8vh, 88px) 20px; text-align: center; }
 .public-loading-page h1 { margin: 0; font-size: clamp(30px, 4vw, 42px); line-height: 1.15; letter-spacing: -.035em; }
-.public-loading-page > p { max-width: 500px; margin: 0; color: var(--muted); font-family: 'Inter', Arial, sans-serif; font-size: 14px; font-weight: 400; line-height: 1.65; }
+.public-loading-page > p { max-width: 500px; margin: 0; color: var(--muted); font-family: 'DM Sans', sans-serif; font-size: 14px; font-weight: 400; line-height: 1.65; }
 .contact-page { max-width: 1000px; min-height: 0; padding-block: clamp(32px, 5vw, 56px); }
 .contact-page > h1 { max-width: 900px; margin: 12px 0 12px; font-size: clamp(32px, 5vw, 58px); line-height: 1.04; letter-spacing: -.05em; }
 .contact-page > p:not(.contact-settings-error):not(.contact-empty) { max-width: 620px; margin: 0; }
@@ -843,6 +843,7 @@ body { overflow-x: clip; }
   letter-spacing: -0.015em;
   word-spacing: 0.02em;
 }
+.enquiry-form-heading { margin-bottom: 18px; }
 .enquiry-form-heading p, .contact-information > p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.7; }
 .enquiry-form { display: flex; flex-direction: column; gap: 18px; }
 .enquiry-fields-grid { display: grid; width: 100%; min-width: 0; margin: 0; border: 0; padding: 0; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
@@ -1704,4 +1705,109 @@ body { overflow-x: clip; }
   .gallery-lightbox-content { width: calc(100vw - 32px); }
   .gallery-lightbox-content > img { max-height: 76vh; }
   .gallery-lightbox-caption { padding: 9px 12px; }
+}
+
+.package-section-jump {
+  position: sticky;
+  z-index: 45;
+  top: 82px;
+  display: flex;
+  width: min(1180px, calc(100% - 48px));
+  align-items: center;
+  justify-content: center;
+  gap: clamp(16px, 4vw, 42px);
+  margin: 0 auto;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 10px 18px;
+  background: var(--surface-header);
+  box-shadow: var(--shadow-card);
+  backdrop-filter: blur(14px);
+}
+.package-section-jump a {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+  text-decoration: none;
+}
+.package-section-jump a:hover,
+.package-section-jump a:focus-visible { color: var(--orange-text); }
+.package-section-jump a:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 4px; }
+.package-detail-page #dates,
+.package-detail-page #plan,
+.package-detail-page #hotels,
+.package-detail-page #included { scroll-margin-top: 156px; }
+.package-reviews-badge { width: fit-content; margin-top: 14px; }
+.similar-trips-section { padding-block: 34px 52px; background: var(--bg-muted); }
+.mobile-action-bar { display: none; }
+
+@media (max-width: 900px) {
+  .package-section-jump { top: 68px; }
+}
+@media (max-width: 768px) {
+  body.has-mobile-action-bar { padding-bottom: calc(116px + env(safe-area-inset-bottom)); }
+  .mobile-action-bar {
+    position: fixed;
+    z-index: 60;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    align-items: center;
+    gap: 8px;
+    border-top: 1px solid var(--line);
+    padding: 9px 12px calc(9px + env(safe-area-inset-bottom));
+    background: var(--surface-header);
+    box-shadow: 0 -8px 26px rgba(0, 0, 0, 0.1);
+    backdrop-filter: blur(16px);
+  }
+  .mobile-action-rate {
+    display: flex;
+    min-width: 0;
+    grid-column: 1 / -1;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    color: var(--muted);
+    font-size: 11px;
+  }
+  .mobile-action-rate span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mobile-action-rate strong { flex: 0 0 auto; color: var(--ink); font-family: var(--heading); font-size: 13px; }
+  .mobile-action-button {
+    display: inline-flex;
+    min-width: 0;
+    min-height: 44px;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 7px 5px;
+    background: var(--surface);
+    color: var(--ink);
+    font-size: 11px;
+    font-weight: 700;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+  .mobile-action-button svg { flex: 0 0 auto; }
+  .mobile-action-whatsapp { border-color: #1fa855; background: #1fa855; color: #ffffff; }
+  .mobile-action-enquire { border-color: var(--orange); background: var(--orange); color: #ffffff; }
+  .mobile-action-button:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
+  .package-section-jump {
+    top: 68px;
+    width: calc(100% - 24px);
+    justify-content: space-around;
+    gap: 10px;
+    padding: 10px 12px;
+  }
+  .package-section-jump a { font-size: 11px; }
+  .package-detail-page #dates,
+  .package-detail-page #plan,
+  .package-detail-page #hotels,
+  .package-detail-page #included { scroll-margin-top: 136px; }
+}
+@media (max-width: 680px) {
+  .package-section-jump { top: 64px; }
 }
