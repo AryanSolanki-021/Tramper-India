@@ -709,7 +709,9 @@ body { overflow-x: clip; }
 .package-itinerary-photo { display: block; width: 100%; aspect-ratio: 4 / 3; border-radius: 9px; object-fit: cover; }
 .package-itinerary-content { min-width: 0; }
 .package-itinerary-body p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.6; white-space: pre-line; overflow-wrap: anywhere; }
-.package-itinerary-highlights { display: grid; gap: 6px; margin: 12px 0 0; padding-left: 18px; color: var(--muted); font-size: 12px; line-height: 1.5; }
+.package-itinerary-highlights { display: grid; gap: 6px; margin: 12px 0 0; padding: 0; color: var(--muted); font-size: 12px; line-height: 1.5; list-style: none; }
+.package-itinerary-highlights li { position: relative; padding-left: 16px; }
+.package-itinerary-highlights li::before { position: absolute; top: .55em; left: 0; width: 6px; height: 6px; border-radius: 50%; background: var(--orange); content: ''; }
 .package-itinerary-badges { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
 .package-itinerary-badges span { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 999px; padding: 6px 9px; color: var(--muted); font-size: 10px; line-height: 1.35; }
 .package-itinerary-badges svg { flex: 0 0 auto; color: var(--orange-text); }
@@ -1355,21 +1357,26 @@ body { overflow-x: clip; }
   max-width: none;
   margin-inline: 0;
 }
-.upcoming-calendar-solo {
-  width: min(100%, 440px);
-  margin-inline: auto;
+.upcoming-departures-layout {
+  width: 100%;
 }
 
 /* Interactive Departure Calendar */
 .departure-calendar-card {
   display: grid;
+  width: 100%;
+  max-width: 960px;
+  grid-template-columns: minmax(0, 1.2fr) minmax(280px, 0.85fr);
+  align-items: stretch;
   gap: 12px;
+  margin: 0 auto;
   border: 1px solid var(--line);
   border-radius: 16px;
   padding: clamp(16px, 2vw, 20px);
   background: var(--surface);
   box-shadow: var(--shadow);
 }
+.departure-calendar-main { display: grid; min-width: 0; align-content: start; gap: 12px; }
 .departure-calendar-header {
   display: grid;
   grid-template-columns: 36px minmax(0, 1fr) 36px;
@@ -1599,13 +1606,15 @@ body { overflow-x: clip; }
 }
 .departure-selected-summary {
   display: flex;
-  min-height: 162px;
   flex-direction: column;
-  justify-content: center;
-  gap: 8px;
-  border-top: 1px solid var(--line);
-  padding-top: 14px;
+  align-self: stretch;
+  gap: 10px;
+  border: 0;
+  border-radius: 14px;
+  padding: 16px;
+  background: var(--surface-hover);
 }
+.departure-selected-announcement { display: grid; gap: 6px; }
 .departure-selected-top {
   display: flex;
   align-items: center;
@@ -1654,10 +1663,20 @@ body { overflow-x: clip; }
 }
 .departure-selected-cta {
   width: 100%;
-  min-height: 46px;
-  margin-top: 6px;
+  min-height: 40px;
+  margin-top: 2px;
   text-decoration: none;
 }
+.departure-batch-picker { display: grid; gap: 7px; }
+.departure-batch-picker-title { margin: 0; color: var(--ink); font-size: 11px; font-weight: 700; }
+.departure-batch-list { display: grid; max-height: 190px; gap: 5px; overflow-y: auto; margin: 0; padding: 0; list-style: none; }
+.departure-batch-option { display: flex; width: 100%; min-height: 34px; align-items: center; justify-content: space-between; gap: 10px; border: 1px solid transparent; border-radius: 8px; padding: 7px 9px; background: var(--surface); color: var(--ink); font: inherit; font-size: 10px; text-align: left; cursor: pointer; transition: border-color 150ms ease, color 150ms ease, background 150ms ease; }
+.departure-batch-option:hover,
+.departure-batch-option:focus-visible { border-color: var(--orange); outline: none; }
+.departure-batch-option:focus-visible { box-shadow: 0 0 0 2px var(--focus-ring); }
+.departure-batch-option.is-selected { border-color: var(--orange); background: var(--calendar-chip-active-bg); color: var(--calendar-chip-active-text); }
+.departure-batch-option span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.departure-batch-option span:last-child { flex: 0 0 auto; font-weight: 700; }
 .departure-month-empty {
   display: grid;
   justify-items: center;
@@ -1686,6 +1705,7 @@ body { overflow-x: clip; }
 }
 
 @media (max-width: 1023px) {
+  .departure-calendar-card { grid-template-columns: minmax(0, 1fr); }
   .package-itinerary-departures-grid {
     grid-template-columns: minmax(0, 1fr);
     grid-template-areas:

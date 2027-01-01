@@ -131,149 +131,151 @@ export default function DepartureCalendar({
 
   return (
     <div className="departure-calendar-card" role="region" aria-label="Upcoming departure dates calendar">
-      <div className="departure-calendar-header">
-        <button
-          type="button"
-          className="departure-calendar-nav"
-          onClick={handlePrevMonth}
-          disabled={!canGoPrev}
-          aria-label="Previous month"
-        >
-          <ChevronLeft size={18} aria-hidden="true" />
-        </button>
+      <div className="departure-calendar-main">
+        <div className="departure-calendar-header">
+          <button
+            type="button"
+            className="departure-calendar-nav"
+            onClick={handlePrevMonth}
+            disabled={!canGoPrev}
+            aria-label="Previous month"
+          >
+            <ChevronLeft size={18} aria-hidden="true" />
+          </button>
 
-        <div className="departure-calendar-month-heading">
-          <h3 className="departure-calendar-month-title" aria-live="polite">
-            {viewedMonthLabel}
-          </h3>
-          {viewedMonthBatches.length > 0 && (
-            <span className="departure-calendar-month-count">
-              <span className="departure-calendar-dot" aria-hidden="true" />
-              {viewedMonthBatches.length} {viewedMonthBatches.length === 1 ? 'departure' : 'departures'}
-            </span>
-          )}
+          <div className="departure-calendar-month-heading">
+            <h3 className="departure-calendar-month-title" aria-live="polite">
+              {viewedMonthLabel}
+            </h3>
+            {viewedMonthBatches.length > 0 && (
+              <span className="departure-calendar-month-count">
+                <span className="departure-calendar-dot" aria-hidden="true" />
+                {viewedMonthBatches.length} {viewedMonthBatches.length === 1 ? 'departure' : 'departures'}
+              </span>
+            )}
+          </div>
+
+          <button
+            type="button"
+            className="departure-calendar-nav"
+            onClick={handleNextMonth}
+            disabled={!canGoNext}
+            aria-label="Next month"
+          >
+            <ChevronRight size={18} aria-hidden="true" />
+          </button>
         </div>
 
-        <button
-          type="button"
-          className="departure-calendar-nav"
-          onClick={handleNextMonth}
-          disabled={!canGoNext}
-          aria-label="Next month"
-        >
-          <ChevronRight size={18} aria-hidden="true" />
-        </button>
-      </div>
+        {departureMonths.length > 1 && (
+          <div
+            className="departure-month-strip"
+            role="tablist"
+            aria-label="Months with departures"
+          >
+            {departureMonths.map((entry) => {
+              const isActiveMonth = entry.key === viewedMonthKey
+              const monthFullLabel = formatMonthYear(entry)
+              return (
+                <button
+                  key={entry.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActiveMonth}
+                  className={isActiveMonth ? 'departure-month-chip is-active' : 'departure-month-chip'}
+                  onClick={() => navigateToMonth(entry)}
+                  aria-label={`${monthFullLabel}, ${entry.count} ${entry.count === 1 ? 'departure' : 'departures'}`}
+                >
+                  <span className="departure-month-chip-dot" aria-hidden="true" />
+                  <span>{formatMonthChip(entry, spansMultipleYears)}</span>
+                </button>
+              )
+            })}
+          </div>
+        )}
 
-      {departureMonths.length > 1 && (
-        <div
-          className="departure-month-strip"
-          role="tablist"
-          aria-label="Months with departures"
-        >
-          {departureMonths.map((entry) => {
-            const isActiveMonth = entry.key === viewedMonthKey
-            const monthFullLabel = formatMonthYear(entry)
+        <div className="departure-calendar-weekdays" aria-hidden="true">
+          {WEEKDAY_LABELS.map((label) => (
+            <span key={label}>{label}</span>
+          ))}
+        </div>
+
+        <div className="departure-calendar-grid" role="grid" aria-label={viewedMonthLabel}>
+          {gridCells.map((cell) => {
+            const startingBatch = cell.inCurrentMonth ? batchesByStartDate.get(cell.iso) : null
+            const isSelectedStart = Boolean(
+              startingBatch
+              && activeBatch
+              && getBatchKey(startingBatch) === getBatchKey(activeBatch),
+            )
+            const isInSelectedSpan = Boolean(
+              cell.inCurrentMonth
+              && activeBatchSpanSource
+              && cell.iso >= activeBatchSpanSource.departure_date
+              && cell.iso <= activeBatchSpanSource.return_date,
+            )
+            const isSelectedRangeEnd = Boolean(
+              isInSelectedSpan
+              && activeBatchSpanSource
+              && cell.iso === activeBatchSpanSource.return_date
+              && activeBatchSpanSource.return_date > activeBatchSpanSource.departure_date,
+            )
+            const isSelectedRangeStart = Boolean(
+              isInSelectedSpan
+              && activeBatchSpanSource
+              && cell.iso === activeBatchSpanSource.departure_date
+              && activeBatchSpanSource.return_date > activeBatchSpanSource.departure_date,
+            )
+            const isInAnyOtherSpan = Boolean(
+              cell.inCurrentMonth
+              && !isInSelectedSpan
+              && !startingBatch
+              && sortedBatches.some((batch) => cell.iso > batch.departure_date && cell.iso <= batch.return_date),
+            )
+            const isToday = cell.inCurrentMonth && cell.iso === today
+
+            const cellClasses = ['departure-calendar-cell']
+            if (!cell.inCurrentMonth) cellClasses.push('is-outside')
+            if (isInSelectedSpan) cellClasses.push('is-in-selected-span')
+            if (isSelectedRangeStart) cellClasses.push('is-span-start')
+            if (isSelectedRangeEnd) cellClasses.push('is-span-end')
+            if (isInAnyOtherSpan) cellClasses.push('is-in-other-span')
+            if (isToday) cellClasses.push('is-today')
+
+            if (startingBatch) {
+              const batchPrice = getEffectiveDeparturePrice(startingBatch, packagePrice)
+              const ariaLabel = `${formatDepartureDate(startingBatch.departure_date)} to ${formatDepartureDate(startingBatch.return_date)}, ${formatDeparturePrice(batchPrice)}`
+              return (
+                <div key={cell.iso} className={cellClasses.join(' ')} role="gridcell">
+                  <button
+                    type="button"
+                    className={isSelectedStart ? 'departure-day-button is-selected' : 'departure-day-button'}
+                    onClick={() => handleSelectBatch(startingBatch)}
+                    aria-pressed={isSelectedStart}
+                    aria-label={ariaLabel}
+                  >
+                    {cell.day}
+                  </button>
+                </div>
+              )
+            }
+
             return (
-              <button
-                key={entry.key}
-                type="button"
-                role="tab"
-                aria-selected={isActiveMonth}
-                className={isActiveMonth ? 'departure-month-chip is-active' : 'departure-month-chip'}
-                onClick={() => navigateToMonth(entry)}
-                aria-label={`${monthFullLabel}, ${entry.count} ${entry.count === 1 ? 'departure' : 'departures'}`}
-              >
-                <span className="departure-month-chip-dot" aria-hidden="true" />
-                <span>{formatMonthChip(entry, spansMultipleYears)}</span>
-              </button>
+              <div key={cell.iso} className={cellClasses.join(' ')} role="gridcell">
+                <span className="departure-day-label" aria-hidden={!cell.inCurrentMonth}>
+                  {cell.day}
+                </span>
+              </div>
             )
           })}
         </div>
-      )}
 
-      <div className="departure-calendar-weekdays" aria-hidden="true">
-        {WEEKDAY_LABELS.map((label) => (
-          <span key={label}>{label}</span>
-        ))}
+        <div className="departure-calendar-legend" aria-hidden="true">
+          <span><i className="legend-dot" />Departure date</span>
+          <span><i className="legend-span" />Selected trip</span>
+        </div>
       </div>
 
-      <div className="departure-calendar-grid" role="grid" aria-label={viewedMonthLabel}>
-        {gridCells.map((cell) => {
-          const startingBatch = cell.inCurrentMonth ? batchesByStartDate.get(cell.iso) : null
-          const isSelectedStart = Boolean(
-            startingBatch
-            && activeBatch
-            && getBatchKey(startingBatch) === getBatchKey(activeBatch),
-          )
-          const isInSelectedSpan = Boolean(
-            cell.inCurrentMonth
-            && activeBatchSpanSource
-            && cell.iso >= activeBatchSpanSource.departure_date
-            && cell.iso <= activeBatchSpanSource.return_date,
-          )
-          const isSelectedRangeEnd = Boolean(
-            isInSelectedSpan
-            && activeBatchSpanSource
-            && cell.iso === activeBatchSpanSource.return_date
-            && activeBatchSpanSource.return_date > activeBatchSpanSource.departure_date,
-          )
-          const isSelectedRangeStart = Boolean(
-            isInSelectedSpan
-            && activeBatchSpanSource
-            && cell.iso === activeBatchSpanSource.departure_date
-            && activeBatchSpanSource.return_date > activeBatchSpanSource.departure_date,
-          )
-          const isInAnyOtherSpan = Boolean(
-            cell.inCurrentMonth
-            && !isInSelectedSpan
-            && !startingBatch
-            && sortedBatches.some((batch) => cell.iso > batch.departure_date && cell.iso <= batch.return_date),
-          )
-          const isToday = cell.inCurrentMonth && cell.iso === today
-
-          const cellClasses = ['departure-calendar-cell']
-          if (!cell.inCurrentMonth) cellClasses.push('is-outside')
-          if (isInSelectedSpan) cellClasses.push('is-in-selected-span')
-          if (isSelectedRangeStart) cellClasses.push('is-span-start')
-          if (isSelectedRangeEnd) cellClasses.push('is-span-end')
-          if (isInAnyOtherSpan) cellClasses.push('is-in-other-span')
-          if (isToday) cellClasses.push('is-today')
-
-          if (startingBatch) {
-            const batchPrice = getEffectiveDeparturePrice(startingBatch, packagePrice)
-            const ariaLabel = `${formatDepartureDate(startingBatch.departure_date)} to ${formatDepartureDate(startingBatch.return_date)}, ${formatDeparturePrice(batchPrice)}`
-            return (
-              <div key={cell.iso} className={cellClasses.join(' ')} role="gridcell">
-                <button
-                  type="button"
-                  className={isSelectedStart ? 'departure-day-button is-selected' : 'departure-day-button'}
-                  onClick={() => handleSelectBatch(startingBatch)}
-                  aria-pressed={isSelectedStart}
-                  aria-label={ariaLabel}
-                >
-                  {cell.day}
-                </button>
-              </div>
-            )
-          }
-
-          return (
-            <div key={cell.iso} className={cellClasses.join(' ')} role="gridcell">
-              <span className="departure-day-label" aria-hidden={!cell.inCurrentMonth}>
-                {cell.day}
-              </span>
-            </div>
-          )
-        })}
-      </div>
-
-      <div className="departure-calendar-legend" aria-hidden="true">
-        <span><i className="legend-dot" />Departure date</span>
-        <span><i className="legend-span" />Selected trip</span>
-      </div>
-
-      <div className="departure-selected-summary" aria-live="polite">
+      <div className="departure-selected-summary">
         {activeBatch ? (
           <>
             <div className="departure-selected-top">
@@ -283,12 +285,14 @@ export default function DepartureCalendar({
               </span>
               <span className="departure-selected-duration">{durationLabel}</span>
             </div>
-            <strong className="departure-selected-dates">
-              {formatDepartureDate(activeBatch.departure_date)} – {formatDepartureDate(activeBatch.return_date)}
-            </strong>
-            <div className="departure-selected-price-row">
-              <strong className={effectivePrice === null || !Number.isFinite(effectivePrice) ? 'call-for-price' : undefined}>{formatDeparturePrice(effectivePrice)}</strong>
-              <span>{priceBasis || 'Per person'}</span>
+            <div className="departure-selected-announcement" aria-live="polite">
+              <strong className="departure-selected-dates">
+                {formatDepartureDate(activeBatch.departure_date)} – {formatDepartureDate(activeBatch.return_date)}
+              </strong>
+              <div className="departure-selected-price-row">
+                <strong className={effectivePrice === null || !Number.isFinite(effectivePrice) ? 'call-for-price' : undefined}>{formatDeparturePrice(effectivePrice)}</strong>
+                <span>{priceBasis || 'Per person'}</span>
+              </div>
             </div>
             <Link
               className="button departure-selected-cta"
@@ -315,6 +319,29 @@ export default function DepartureCalendar({
                 <ArrowRight size={14} aria-hidden="true" />
               </button>
             )}
+          </div>
+        )}
+        {sortedBatches.length > 0 && (
+          <div className="departure-batch-picker">
+            <h4 className="departure-batch-picker-title">Upcoming batches</h4>
+            <ul className="departure-batch-list">
+              {sortedBatches.map((batch) => {
+                const isSelected = activeBatch && getBatchKey(batch) === getBatchKey(activeBatch)
+                return (
+                  <li key={getBatchKey(batch)}>
+                    <button
+                      type="button"
+                      className={`departure-batch-option${isSelected ? ' is-selected' : ''}`}
+                      onClick={() => handleSelectBatch(batch)}
+                      aria-pressed={Boolean(isSelected)}
+                    >
+                      <span>{formatDepartureDate(batch.departure_date)} – {formatDepartureDate(batch.return_date)}</span>
+                      <span>{formatDeparturePrice(getEffectiveDeparturePrice(batch, packagePrice))}</span>
+                    </button>
+                  </li>
+                )
+              })}
+            </ul>
           </div>
         )}
       </div>

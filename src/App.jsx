@@ -1825,9 +1825,9 @@ function PackageDetailsPage() {
           {hasItinerary && <a href="#plan">Plan</a>}
           {hasHotels && <a href="#hotels">Hotels</a>}
           {(item.inclusions.length > 0 || item.exclusions.length > 0) && <a href="#included">Included</a>}
-          <a href="#dates">Dates</a>
+          {item.departureType === 'fixed' && <a href="#dates">Dates</a>}
         </nav>
-        <section className="section package-about-section" id="dates">
+        <section className="section package-about-section">
           <div className="container package-overview-layout">
             <article className="package-about-copy">
               <span className="eyebrow">ABOUT THIS TRIP</span>
@@ -1888,12 +1888,12 @@ function PackageDetailsPage() {
           </div>
         </section>
         {item.departureType === 'fixed' && (
-          <section className="section upcoming-departures-section">
+          <section className="section upcoming-departures-section" id="dates">
             <div className="container">
               <SectionHeading eyebrow="SCHEDULED JOURNEYS" title={<>Upcoming <em>Departures</em></>} />
               {item.upcomingDepartures.length
                 ? (
-                  <div className="upcoming-calendar-solo">
+                  <div className="upcoming-departures-layout">
                     <DepartureCalendar
                       key={item.id}
                       batches={item.upcomingDepartures}

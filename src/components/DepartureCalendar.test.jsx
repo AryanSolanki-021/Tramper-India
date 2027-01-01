@@ -36,6 +36,10 @@ describe('DepartureCalendar rendering', () => {
     expect(markup).toContain('Enquire Now')
     expect(markup).toContain('departure-month-chip')
     expect(markup).toContain('aria-pressed="true"')
+    expect(markup).toContain('Upcoming batches')
+    const batchPickerMarkup = markup.split('<ul class="departure-batch-list">')[1].split('</ul>')[0]
+    expect(batchPickerMarkup.indexOf('10 Mar 2027')).toBeLessThan(batchPickerMarkup.indexOf('12 May 2027'))
+    expect(batchPickerMarkup).toContain('class="departure-batch-option is-selected"')
   })
 
   it('renders the stable empty-month message when no future departures exist', () => {
