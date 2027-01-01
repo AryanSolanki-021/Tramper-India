@@ -1762,6 +1762,7 @@ function GalleryPage() {
   const { images, loading, error, reload } = usePublicGalleryImages()
   const [lightboxIndex, setLightboxIndex] = useState(null)
   const closeButtonRef = useRef(null)
+  const touchStartRef = useRef(null)
 
   useEffect(() => {
     if (lightboxIndex === null) return undefined
@@ -1792,7 +1793,36 @@ function GalleryPage() {
                 : images.length ? <div className="public-gallery-grid">{images.map((image, index) => <button className="public-gallery-item" type="button" key={image.id} onClick={() => setLightboxIndex(index)} aria-label={`Open ${image.alt_text}`}><img src={optimizeCloudinaryUrl(image.secure_url, 800)} alt={image.alt_text} loading="lazy" />{(image.title || image.caption) && <span><strong>{image.title}</strong>{image.caption && <small>{image.caption}</small>}</span>}</button>)}</div>
                   : <p className="empty-content" role="status">No published Gallery images yet. Please check back soon.</p>}
           </div>
-          {lightboxIndex !== null && images[lightboxIndex] && <div className="lightbox" role="dialog" aria-modal="true" aria-label="Travel image viewer"><button className="lightbox-backdrop" aria-label="Close image viewer" onClick={() => setLightboxIndex(null)} /><button ref={closeButtonRef} className="lightbox-close" type="button" onClick={() => setLightboxIndex(null)} aria-label="Close"><X size={22} /></button><button className="lightbox-arrow lightbox-prev" type="button" onClick={() => setLightboxIndex((lightboxIndex - 1 + images.length) % images.length)} aria-label="Previous image"><ChevronLeft size={24} /></button><img src={images[lightboxIndex].secure_url} alt={images[lightboxIndex].alt_text} /><button className="lightbox-arrow lightbox-next" type="button" onClick={() => setLightboxIndex((lightboxIndex + 1) % images.length)} aria-label="Next image"><ChevronRight size={24} /></button></div>}
+          {lightboxIndex !== null && images[lightboxIndex] && <div className="lightbox" role="dialog" aria-modal="true" aria-label="Travel image viewer">
+            <button className="lightbox-backdrop" aria-label="Close image viewer" onClick={() => setLightboxIndex(null)} />
+            <button ref={closeButtonRef} className="lightbox-close" type="button" onClick={() => setLightboxIndex(null)} aria-label="Close"><X size={22} /></button>
+            <button className="lightbox-arrow lightbox-prev" type="button" onClick={() => setLightboxIndex((lightboxIndex - 1 + images.length) % images.length)} aria-label="Previous image"><ChevronLeft size={24} /></button>
+            <div
+              className="gallery-lightbox-content"
+              onTouchStart={(event) => {
+                const touch = event.changedTouches[0]
+                touchStartRef.current = { x: touch.clientX, y: touch.clientY }
+              }}
+              onTouchEnd={(event) => {
+                if (!touchStartRef.current) return
+                const deltaX = event.changedTouches[0].clientX - touchStartRef.current.x
+                const deltaY = event.changedTouches[0].clientY - touchStartRef.current.y
+                touchStartRef.current = null
+                if (Math.abs(deltaX) > 50 && Math.abs(deltaX) > Math.abs(deltaY)) {
+                  setLightboxIndex((index) => (index + (deltaX < 0 ? 1 : -1) + images.length) % images.length)
+                } else if (deltaY > 75 && Math.abs(deltaY) > Math.abs(deltaX)) {
+                  setLightboxIndex(null)
+                }
+              }}
+            >
+              <img src={images[lightboxIndex].secure_url} alt={images[lightboxIndex].alt_text} />
+              <div className="gallery-lightbox-caption">
+                {images[lightboxIndex].title && <strong>{images[lightboxIndex].title}</strong>}
+                <span>{images[lightboxIndex].caption || images[lightboxIndex].alt_text}</span>
+              </div>
+            </div>
+            <button className="lightbox-arrow lightbox-next" type="button" onClick={() => setLightboxIndex((lightboxIndex + 1) % images.length)} aria-label="Next image"><ChevronRight size={24} /></button>
+          </div>}
         </section>
       </main>
       <Footer />
