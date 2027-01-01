@@ -713,6 +713,17 @@ body { overflow-x: clip; }
 .package-itinerary-badges { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
 .package-itinerary-badges span { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 999px; padding: 6px 9px; color: var(--muted); font-size: 10px; line-height: 1.35; }
 .package-itinerary-badges svg { flex: 0 0 auto; color: var(--orange-text); }
+.package-train-timings-section { background: var(--bg-muted); }
+.package-train-table-scroll { max-width: 100%; overflow-x: auto; overscroll-behavior-inline: contain; -webkit-overflow-scrolling: touch; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.package-train-table-scroll:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 3px; }
+.package-train-table { width: 100%; min-width: 880px; border-collapse: separate; border-spacing: 0; color: var(--ink); font-size: 12px; }
+.package-train-table th, .package-train-table td { padding: 13px 15px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
+.package-train-table th { background: var(--bg-elevated); color: var(--muted); font-size: 10px; font-weight: 800; letter-spacing: .04em; }
+.package-train-table td { color: var(--ink); }
+.package-train-table tbody tr:nth-child(even) { background: var(--bg-elevated); }
+.package-train-table tbody tr:last-child td { border-bottom: 0; }
+.package-train-table td:nth-child(2) { font-weight: 700; }
+.package-train-legacy { max-width: 920px; border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; background: var(--surface); color: var(--muted); font-size: 13px; line-height: 1.65; white-space: pre-line; overflow-wrap: anywhere; }
 .package-gallery-section { background: var(--bg-muted); }
 .package-detail-gallery { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .package-detail-gallery img { width: 100%; aspect-ratio: 4 / 3; border-radius: 10px; object-fit: cover; }

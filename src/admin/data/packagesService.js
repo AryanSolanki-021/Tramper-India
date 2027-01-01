@@ -21,6 +21,8 @@ const BASE_PACKAGE_COLUMNS = [
   'notes',
   'pricing_terms',
   'hotel_options',
+  'train_timings',
+  'train_timings_text',
   'sort_order',
   'featured_order',
   'is_trending',
@@ -419,6 +421,22 @@ export async function savePackageWithItinerary(packageId, input, itinerary, expe
   })
   if (hotelsError) throw hotelsError
 
+  const { error: trainTimingsError } = await supabase.rpc('save_admin_package_train_timings', {
+    p_package_id: data.package.id,
+    p_train_timings: (input.train_timings || [])
+      .map((timing) => ({
+        train_no: timing.train_no?.trim() || null,
+        train_name: timing.train_name?.trim() || null,
+        from: timing.from?.trim() || null,
+        to: timing.to?.trim() || null,
+        departure: timing.departure?.trim() || null,
+        arrival: timing.arrival?.trim() || null,
+        day: timing.day?.trim() || null,
+      }))
+      .filter((timing) => Object.values(timing).some((value) => value !== null)),
+  })
+  if (trainTimingsError) throw trainTimingsError
+
   const { data: destinationsResult, error: destinationsError } = await supabase.rpc('save_admin_package_destinations', {
     p_package_id: data.package.id,
     p_destination_ids: destinationIds,
@@ -479,6 +497,9 @@ export function packageErrorMessage(error) {
     }
     if (/save_admin_package_hotels/i.test(error?.message || '')) {
       return 'Hotel card saving is not configured yet. Apply the package hotels SQL migration, then try again.'
+    }
+    if (/save_admin_package_train_timings/i.test(error?.message || '')) {
+      return 'Train timing saving is not configured yet. Apply the package train timings SQL migration, then try again.'
     }
     return 'Package saving is not configured yet. Apply the latest package-management SQL migrations, then try again.'
   }

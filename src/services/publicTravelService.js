@@ -24,6 +24,8 @@ const BASE_PACKAGE_COLUMNS = [
   'notes',
   'pricing_terms',
   'hotel_options',
+  'train_timings',
+  'train_timings_text',
   'sort_order',
   'featured_order',
   'is_trending',
@@ -101,6 +103,22 @@ function normalizePrice(price) {
   return Number.isFinite(amount) ? amount : null
 }
 
+function mapTrainTimings(value) {
+  if (!Array.isArray(value)) return []
+  return value
+    .filter((timing) => timing && typeof timing === 'object' && !Array.isArray(timing))
+    .map((timing) => ({
+      trainNo: typeof timing.train_no === 'string' ? timing.train_no.trim() : '',
+      trainName: typeof timing.train_name === 'string' ? timing.train_name.trim() : '',
+      from: typeof timing.from === 'string' ? timing.from.trim() : '',
+      to: typeof timing.to === 'string' ? timing.to.trim() : '',
+      departure: typeof timing.departure === 'string' ? timing.departure.trim() : '',
+      arrival: typeof timing.arrival === 'string' ? timing.arrival.trim() : '',
+      day: typeof timing.day === 'string' ? timing.day.trim() : '',
+    }))
+    .filter((timing) => Object.values(timing).some(Boolean))
+}
+
 function formatPrice(price) {
   const amount = normalizePrice(price)
   if (amount === null) return 'Call for price'
@@ -176,6 +194,8 @@ function mapPackageRecord(record, imageRows = [], itinerary = [], batchRows = []
     notes: parseTextEntries(record.notes),
     pricingTerms: record.pricing_terms || '',
     hotelOptions: record.hotel_options || '',
+    trainTimings: mapTrainTimings(record.train_timings),
+    legacyTrainTimings: typeof record.train_timings_text === 'string' ? record.train_timings_text.trim() : '',
     route: record.route || '',
     startingLocations: record.starting_locations || '',
     sortOrder: record.sort_order ?? 0,

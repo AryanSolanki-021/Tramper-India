@@ -167,6 +167,15 @@
 .hotel-room-photo-preview { display: flex; align-items: center; gap: 10px; }
 .hotel-room-photo-preview img { width: 120px; height: 84px; border-radius: 6px; object-fit: cover; }
 .hotel-similar-toggle { align-self: center; }
+.train-timings-editor { display: grid; gap: 12px; margin-block: 20px; }
+.train-timings-editor-heading, .train-timing-editor-row-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.train-timings-editor-heading h3 { margin: 0 0 4px; color: #39342e; font-size: 15px; }
+.train-timings-editor-heading p { margin: 0; color: #89837a; font-size: 10px; }
+.train-timing-editor-row { display: grid; gap: 12px; border: 1px solid #e9e6e1; border-radius: 8px; padding: 12px; background: #fff; }
+.train-timing-editor-row-heading > strong { color: #555047; font-size: 11px; }
+.train-timing-editor-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.train-timing-editor-grid label { display: grid; gap: 5px; min-width: 0; color: #5c564e; font-size: 10px; font-weight: 700; }
+.train-timing-editor-grid input { width: 100%; height: 38px; border: 1px solid #ddd5cd; border-radius: 7px; padding: 0 9px; font: inherit; outline: 0; }
 .day-actions { display: flex; align-items: flex-start; justify-content: flex-end; gap: 4px; }
 .day-actions button { width: 28px; height: 28px; display: grid; place-items: center; border: 1px solid #e5e1dc; border-radius: 6px; background: white; color: #777067; }
 .day-actions button:disabled { opacity: .35; }
@@ -385,6 +394,7 @@
   .form-grid { grid-template-columns: 1fr; }
   .span-2 { grid-column: span 1; }
   .itinerary-list article { grid-template-columns: 1fr; }
+  .train-timing-editor-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .hotel-card-editor-grid { grid-template-columns: 1fr; }
   .hotel-room-photo-field { grid-column: auto; }
   .day-actions { justify-content: flex-start; }

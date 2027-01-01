@@ -1741,6 +1741,9 @@ function PackageDetailsPage() {
     || hotel.dayLabel || hotel.meals || hotel.category || hotel.mapUrl
   ))
   const hasHotels = hotelCards.length > 0 || hotelOptions.length > 0
+  const trainTimings = item.trainTimings || []
+  const legacyTrainTimings = item.legacyTrainTimings?.trim() || ''
+  const hasTrainTimings = trainTimings.length > 0 || Boolean(legacyTrainTimings)
   const packageDestinations = getPackageDestinationEntries(item)
   const destinationNamesLabel = packageDestinations.map((dest) => dest.name).join(', ')
   const enquiryState = {
@@ -1906,6 +1909,39 @@ function PackageDetailsPage() {
                   <p>New departure dates will be announced soon. Contact us for upcoming schedules.</p>
                   <Link className="button" to="/contact" state={{ enquiry: enquiryState }}>General enquiry <ArrowRight size={15} /></Link>
                 </div>}
+            </div>
+          </section>
+        )}
+        {hasTrainTimings && (
+          <section className="section package-train-timings-section">
+            <div className="container">
+              <SectionHeading eyebrow="RAIL JOURNEY" title={<>Train <em>Timings</em></>} />
+              {trainTimings.length > 0
+                ? <div className="package-train-table-scroll" tabIndex="0" aria-label="Train timings table; scroll horizontally to view all columns">
+                  <table className="package-train-table">
+                    <thead><tr>
+                      <th scope="col">Train No.</th>
+                      <th scope="col">Train Name</th>
+                      <th scope="col">From</th>
+                      <th scope="col">To</th>
+                      <th scope="col">Departure</th>
+                      <th scope="col">Arrival</th>
+                      <th scope="col">Day</th>
+                    </tr></thead>
+                    <tbody>{trainTimings.map((timing, index) => (
+                      <tr key={`${timing.trainNo}-${timing.day}-${index}`}>
+                        <td>{timing.trainNo || '—'}</td>
+                        <td>{timing.trainName || '—'}</td>
+                        <td>{timing.from || '—'}</td>
+                        <td>{timing.to || '—'}</td>
+                        <td>{timing.departure || '—'}</td>
+                        <td>{timing.arrival || '—'}</td>
+                        <td>{timing.day || '—'}</td>
+                      </tr>
+                    ))}</tbody>
+                  </table>
+                </div>
+                : <div className="package-train-legacy">{legacyTrainTimings}</div>}
             </div>
           </section>
         )}

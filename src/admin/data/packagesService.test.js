@@ -108,6 +108,18 @@ describe('packages service', () => {
       inclusions: ['Stay'],
       is_featured: true,
       price: '',
+      train_timings: [
+        {
+          train_no: '12951',
+          train_name: 'Mumbai Rajdhani',
+          from: 'Mumbai Central',
+          to: 'New Delhi',
+          departure: '17:00',
+          arrival: '08:35',
+          day: 'Day 1',
+        },
+        { train_no: '', train_name: '', from: '', to: '', departure: '', arrival: '', day: '' },
+      ],
       hotels: [{
         image_url: 'https://cdn.test/hotel-room.jpg',
         nights: '3 nights',
@@ -175,6 +187,18 @@ describe('packages service', () => {
         meals: 'Breakfast',
         category: '4-star',
         map_url: 'https://maps.google.com/?q=sea-view',
+      }],
+    })
+    expect(supabaseMock.rpc).toHaveBeenCalledWith('save_admin_package_train_timings', {
+      p_package_id: 'new-package-id',
+      p_train_timings: [{
+        train_no: '12951',
+        train_name: 'Mumbai Rajdhani',
+        from: 'Mumbai Central',
+        to: 'New Delhi',
+        departure: '17:00',
+        arrival: '08:35',
+        day: 'Day 1',
       }],
     })
   })

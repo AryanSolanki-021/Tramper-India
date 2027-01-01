@@ -81,7 +81,7 @@ function createBlankPackageForm() {
     short_description: '', detailed_description: '',
     price: '', price_basis: 'Per person', duration_days: '', duration_nights: '',
     itinerary: [{ day: 1, title: '', description: '', image_url: '', highlights: '', stay: '', meals: '' }], cover_image_url: '', gallery_image_urls: [],
-    inclusions: [''], exclusions: [''], notes: [''], pricing_terms: '', hotel_options: '', hotels: [],
+    inclusions: [''], exclusions: [''], notes: [''], pricing_terms: '', hotel_options: '', hotels: [], train_timings: [],
     sort_order: 0, featured_order: 0, is_trending: false, itinerary_pdf_url: '',
     is_featured: false, status: 'draft', departure_type: 'flexible', batches: [],
   }
@@ -817,6 +817,15 @@ function PackageForm() {
               category: hotel.category || '',
               map_url: hotel.map_url || '',
             })),
+            train_timings: Array.isArray(row.train_timings) ? row.train_timings.map((timing) => ({
+              train_no: typeof timing.train_no === 'string' ? timing.train_no : '',
+              train_name: typeof timing.train_name === 'string' ? timing.train_name : '',
+              from: typeof timing.from === 'string' ? timing.from : '',
+              to: typeof timing.to === 'string' ? timing.to : '',
+              departure: typeof timing.departure === 'string' ? timing.departure : '',
+              arrival: typeof timing.arrival === 'string' ? timing.arrival : '',
+              day: typeof timing.day === 'string' ? timing.day : '',
+            })) : [],
             sort_order: row.sort_order ?? 0,
             featured_order: row.featured_order ?? 0,
             is_trending: row.is_trending === true,
@@ -1044,6 +1053,37 @@ function PackageForm() {
         .map((hotel, hotelIndex) => ({ ...hotel, sort_order: hotelIndex })),
     }))
     setHotelPhotoErrors({})
+    setDirty(true)
+  }
+  function updateTrainTiming(index, field, value) {
+    setForm((current) => ({
+      ...current,
+      train_timings: current.train_timings.map((timing, timingIndex) => (
+        timingIndex === index ? { ...timing, [field]: value } : timing
+      )),
+    }))
+    setDirty(true)
+  }
+  function addTrainTiming() {
+    setForm((current) => ({
+      ...current,
+      train_timings: [...current.train_timings, {
+        train_no: '',
+        train_name: '',
+        from: '',
+        to: '',
+        departure: '',
+        arrival: '',
+        day: '',
+      }],
+    }))
+    setDirty(true)
+  }
+  function removeTrainTiming(index) {
+    setForm((current) => ({
+      ...current,
+      train_timings: current.train_timings.filter((_, timingIndex) => timingIndex !== index),
+    }))
     setDirty(true)
   }
   async function chooseDayPhoto(index, event) {
@@ -1631,6 +1671,29 @@ function PackageForm() {
                   <label className="hotel-editor-field">Category (optional)<input value={hotel.category || ''} onChange={(event) => updateHotel(index, 'category', event.target.value)} placeholder="e.g. 4-star" /></label>
                   <label className="hotel-editor-field">Map URL<input type="url" value={hotel.map_url || ''} onChange={(event) => updateHotel(index, 'map_url', event.target.value)} placeholder="https://maps.google.com/..." /></label>
                   <label className="check-row hotel-similar-toggle"><input type="checkbox" checked={hotel.is_or_similar === true} onChange={(event) => updateHotel(index, 'is_or_similar', event.target.checked)} /><span><strong>“or similar”</strong><small>Show that an equivalent hotel may be provided.</small></span></label>
+                </div>
+              </article>
+            ))}
+          </section>
+          <section className="train-timings-editor pricing-field">
+            <div className="train-timings-editor-heading">
+              <div><h3>Train timings</h3><p>Optional schedule details. Existing legacy train timing text is preserved.</p></div>
+              <button type="button" className="admin-secondary" onClick={addTrainTiming}><Plus size={15} />Add train</button>
+            </div>
+            {form.train_timings.map((timing, index) => (
+              <article className="train-timing-editor-row" key={`train-${index}`}>
+                <div className="train-timing-editor-row-heading">
+                  <strong>Train {index + 1}</strong>
+                  <button type="button" className="admin-secondary" onClick={() => removeTrainTiming(index)} aria-label={`Remove train timing ${index + 1}`}><Trash2 size={14} />Remove</button>
+                </div>
+                <div className="train-timing-editor-grid">
+                  <label>Train No.<input value={timing.train_no} onChange={(event) => updateTrainTiming(index, 'train_no', event.target.value)} placeholder="e.g. 12951" /></label>
+                  <label>Train Name<input value={timing.train_name} onChange={(event) => updateTrainTiming(index, 'train_name', event.target.value)} placeholder="e.g. Mumbai Rajdhani" /></label>
+                  <label>From<input value={timing.from} onChange={(event) => updateTrainTiming(index, 'from', event.target.value)} placeholder="Origin station" /></label>
+                  <label>To<input value={timing.to} onChange={(event) => updateTrainTiming(index, 'to', event.target.value)} placeholder="Destination station" /></label>
+                  <label>Departure<input value={timing.departure} onChange={(event) => updateTrainTiming(index, 'departure', event.target.value)} placeholder="e.g. 17:00" /></label>
+                  <label>Arrival<input value={timing.arrival} onChange={(event) => updateTrainTiming(index, 'arrival', event.target.value)} placeholder="e.g. 08:35" /></label>
+                  <label>Day<input value={timing.day} onChange={(event) => updateTrainTiming(index, 'day', event.target.value)} placeholder="e.g. Day 1" /></label>
                 </div>
               </article>
             ))}

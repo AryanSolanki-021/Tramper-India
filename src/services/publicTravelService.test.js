@@ -207,6 +207,16 @@ describe('public travel service', () => {
       exclusions: ['Flights. Airport taxes.'],
       notes: ['Carry valid photo identification.\nPack for changing weather.'],
       pricing_terms: 'Prices are subject to confirmation.\nPayment terms apply.',
+      train_timings: [{
+        train_no: '12951',
+        train_name: 'Mumbai Rajdhani',
+        from: 'Mumbai Central',
+        to: 'New Delhi',
+        departure: '17:00',
+        arrival: '08:35',
+        day: 'Day 1',
+      }],
+      train_timings_text: 'Legacy train timing note.',
       status: 'published',
       is_featured: false,
       destination: { id: 'destination-uuid', name: 'Uttarakhand', slug: 'uttarakhand', is_published: true },
@@ -280,6 +290,16 @@ describe('public travel service', () => {
         category: '4-star',
         mapUrl: 'https://maps.google.com/?q=sea-view',
       }],
+      trainTimings: [{
+        trainNo: '12951',
+        trainName: 'Mumbai Rajdhani',
+        from: 'Mumbai Central',
+        to: 'New Delhi',
+        departure: '17:00',
+        arrival: '08:35',
+        day: 'Day 1',
+      }],
+      legacyTrainTimings: 'Legacy train timing note.',
     }))
     expect(hotelQuery.select).toHaveBeenCalledWith('id, package_id, sort_order, image_url, nights, city, name, is_or_similar, day_label, meals, category, map_url')
     expect(hotelQuery.order).toHaveBeenCalledWith('sort_order', { ascending: true })
