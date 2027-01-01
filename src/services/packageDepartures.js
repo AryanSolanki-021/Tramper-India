@@ -36,10 +36,10 @@ export function getEffectiveDeparturePrice(batch, packagePrice) {
 
 export function formatDeparturePrice(price) {
   if (price === null || price === undefined || (typeof price === 'string' && !price.trim())) {
-    return 'Price on request'
+    return 'Call for price'
   }
   const amount = Number(price)
-  if (!Number.isFinite(amount)) return 'Price on request'
+  if (!Number.isFinite(amount)) return 'Call for price'
   return `₹${amount.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`
 }
 

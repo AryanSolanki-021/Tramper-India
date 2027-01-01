@@ -94,10 +94,15 @@ async function getPackageDestinationRows(packageIds) {
   return data || []
 }
 
-function formatPrice(price) {
-  if (price === null || price === undefined || price === '') return '₹—'
+function normalizePrice(price) {
+  if (price === null || price === undefined || (typeof price === 'string' && !price.trim())) return null
   const amount = Number(price)
-  if (!Number.isFinite(amount)) return '₹—'
+  return Number.isFinite(amount) ? amount : null
+}
+
+function formatPrice(price) {
+  const amount = normalizePrice(price)
+  if (amount === null) return 'Call for price'
   return `₹${amount.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`
 }
 
@@ -132,13 +137,16 @@ function mapPackageRecord(record, imageRows = [], itinerary = [], batchRows = []
   galleryImages.sort((left, right) => left.sort_order - right.sort_order)
 
   const upcomingDepartures = getUpcomingDepartureBatches(batchRows)
+  const price = normalizePrice(record.price)
   const priceCandidates = upcomingDepartures
-    .map((batch) => getEffectiveDeparturePrice(batch, record.price))
+    .map((batch) => getEffectiveDeparturePrice(batch, price))
     .filter((price) => price !== null && Number.isFinite(price))
   const fixedDeparture = record.departure_type === 'fixed'
   const startingPrice = fixedDeparture
-    ? priceCandidates.length ? formatDeparturePrice(Math.min(...priceCandidates)) : 'Dates to be announced'
-    : formatPrice(record.price)
+    ? priceCandidates.length
+      ? formatDeparturePrice(Math.min(...priceCandidates))
+      : price === null ? 'Call for price' : 'Dates to be announced'
+    : formatPrice(price)
 
   return {
     id: record.id,
@@ -155,7 +163,7 @@ function mapPackageRecord(record, imageRows = [], itinerary = [], batchRows = []
     durationDays: record.duration_days ?? null,
     durationNights: record.duration_nights ?? null,
     startingPrice,
-    price: record.price === null || record.price === undefined ? null : Number(record.price),
+    price,
     priceBasis: record.price_basis || '',
     image: coverImage?.secure_url || null,
     coverImage,

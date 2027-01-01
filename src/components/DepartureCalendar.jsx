@@ -287,7 +287,7 @@ export default function DepartureCalendar({
               {formatDepartureDate(activeBatch.departure_date)} – {formatDepartureDate(activeBatch.return_date)}
             </strong>
             <div className="departure-selected-price-row">
-              <strong>{formatDeparturePrice(effectivePrice)}</strong>
+              <strong className={effectivePrice === null || !Number.isFinite(effectivePrice) ? 'call-for-price' : undefined}>{formatDeparturePrice(effectivePrice)}</strong>
               <span>{priceBasis || 'Per person'}</span>
             </div>
             <Link

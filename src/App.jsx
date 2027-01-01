@@ -541,6 +541,7 @@ function PackageCard({ item }) {
   const image = packageImageSource(item)
   const packagePath = `/packages/${item.slug}`
   const destinationLabel = getPackageDestinationEntries(item).map((dest) => dest.name).join(', ')
+  const callForPrice = item.startingPrice === 'Call for price'
   return (
     <article className="package-card">
       <Link
@@ -577,7 +578,7 @@ function PackageCard({ item }) {
             )}
           </div>
         )}
-        <div className="card-footer"><strong>From {item.startingPrice}</strong><Link to={packagePath} aria-label={`View ${item.name} details`}>View details <ArrowRight size={15} /></Link></div>
+        <div className="card-footer"><strong className={callForPrice ? 'call-for-price' : undefined}>{callForPrice ? item.startingPrice : `From ${item.startingPrice}`}</strong><Link to={packagePath} aria-label={`View ${item.name} details`}>View details <ArrowRight size={15} /></Link></div>
       </div>
     </article>
   )
@@ -1442,9 +1443,8 @@ function PackageDetailsPage() {
     packageSlug: item.slug,
   }
   const durationLabel = `${item.durationDays ?? '—'} days / ${item.durationNights ?? '—'} nights`
-  const startingPrice = item.departureType === 'fixed'
-    ? item.startingPrice
-    : item.price === null ? 'Price on request' : item.startingPrice
+  const startingPrice = item.startingPrice
+  const callForPrice = startingPrice === 'Call for price'
   const hasUpcomingDepartures = item.departureType === 'fixed' && item.upcomingDepartures.length > 0
   const hasItinerary = item.itinerary.length > 0
   const showSideBySideItineraryDepartures = hasUpcomingDepartures && hasItinerary
@@ -1483,7 +1483,7 @@ function PackageDetailsPage() {
             {item.shortDescription && <DescriptionContent value={item.shortDescription} listClassName="package-hero-bullets" />}
             <div className="package-hero-facts">
               <span><CalendarDays size={16} aria-hidden="true" />{durationLabel}</span>
-              <span><strong>Starting from</strong> {startingPrice}{item.priceBasis ? ` · ${item.priceBasis}` : ''}</span>
+              <span>{callForPrice ? <strong>Call for price</strong> : <><strong>Starting from</strong> {startingPrice}{item.priceBasis ? ` · ${item.priceBasis}` : ''}</>}</span>
             </div>
             <Link className="button package-hero-cta" to="/contact" state={{ enquiry: enquiryState }}>Enquire now <ArrowRight size={16} /></Link>
           </div>
@@ -1522,8 +1522,8 @@ function PackageDetailsPage() {
               )}
             </article>
             <aside className="package-price-card" aria-label="Package pricing">
-              <span className="package-price-label">Starting from</span>
-              <strong className="package-price">{startingPrice}</strong>
+              {!callForPrice && <span className="package-price-label">Starting from</span>}
+              <strong className={`package-price${callForPrice ? ' call-for-price' : ''}`}>{startingPrice}</strong>
               <div className="package-price-facts">
                 <span><small>Duration</small>{durationLabel}</span>
                 {item.priceBasis && <span><small>Price basis</small>{item.priceBasis}</span>}

@@ -275,7 +275,8 @@ export async function savePackageWithItinerary(packageId, input, itinerary, expe
   if (!slug) throw new Error('Package slug is required.')
   if (!Array.isArray(itinerary)) throw new Error('Package itinerary must be a list of days.')
 
-  const price = input.price === '' || input.price === null || input.price === undefined ? null : Number(input.price)
+  const rawPrice = typeof input.price === 'string' ? input.price.trim() : input.price
+  const price = rawPrice === '' || rawPrice === null || rawPrice === undefined ? null : Number(rawPrice)
   const durationDays = input.duration_days === '' || input.duration_days === null || input.duration_days === undefined
     ? null
     : Number(input.duration_days)

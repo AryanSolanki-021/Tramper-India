@@ -170,6 +170,7 @@ html { scroll-behavior: smooth; }
 .card-body h3 { min-height: 54px; margin: 13px 0 12px; color: var(--ink); font-family: var(--heading); font-size: 21px; line-height: 1.25; letter-spacing: -0.02em; }
 .card-footer { display: flex; align-items: center; justify-content: space-between; margin-top: auto; border-top: 1px solid var(--line); padding-top: 15px; }
 .card-footer strong { color: var(--orange-text); font-size: 12px; }
+.card-footer strong.call-for-price { color: var(--ink); }
 .card-footer a { display: inline-flex; align-items: center; gap: 5px; color: var(--ink); font-size: 9px; font-weight: 800; text-transform: uppercase; transition: color 150ms ease; }
 .card-footer a:hover { color: var(--orange-text); }
 .section-link { margin-top: 34px; }
@@ -1052,6 +1053,7 @@ body { overflow-x: clip; }
 .package-price-card { display: grid; gap: 9px; border: 1px solid var(--line); border-radius: 16px; padding: clamp(18px, 2.4vw, 24px); background: var(--surface); box-shadow: var(--shadow); }
 .package-price-label { color: var(--muted); font-size: 12px; }
 .package-price { color: var(--orange-text); font-family: var(--heading); font-size: clamp(28px, 3.2vw, 36px); line-height: 1.1; letter-spacing: -.03em; overflow-wrap: anywhere; }
+.package-price.call-for-price { color: var(--ink); font-size: clamp(20px, 2.4vw, 26px); letter-spacing: 0; }
 .package-price-facts { display: grid; gap: 8px; border-top: 1px solid var(--line); padding-top: 12px; color: var(--ink); font-size: 12px; }
 .package-price-facts span { display: grid; gap: 3px; }
 .package-price-facts small { color: var(--muted); font-size: 10px; }
@@ -1580,6 +1582,7 @@ body { overflow-x: clip; }
   line-height: 1.1;
   letter-spacing: -0.025em;
 }
+.departure-selected-price-row strong.call-for-price { color: var(--ink); font-family: inherit; font-size: 14px; letter-spacing: 0; }
 .departure-selected-price-row span {
   color: var(--muted);
   font-size: 12px;

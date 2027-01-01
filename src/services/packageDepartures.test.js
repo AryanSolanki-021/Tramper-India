@@ -26,9 +26,9 @@ describe('package departure helpers', () => {
     expect(getEffectiveDeparturePrice({ price_override: 0 }, 20000)).toBe(0)
     expect(formatDeparturePrice(24999)).toBe('₹24,999')
     expect(formatDeparturePrice(0)).toBe('₹0')
-    expect(formatDeparturePrice(null)).toBe('Price on request')
-    expect(formatDeparturePrice('')).toBe('Price on request')
-    expect(formatDeparturePrice('   ')).toBe('Price on request')
+    expect(formatDeparturePrice(null)).toBe('Call for price')
+    expect(formatDeparturePrice('')).toBe('Call for price')
+    expect(formatDeparturePrice('   ')).toBe('Call for price')
     expect(formatDepartureDate('2027-05-10')).toBe('10 May 2027')
   })
 

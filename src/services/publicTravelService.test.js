@@ -17,8 +17,9 @@ function createQuery(result) {
     select: vi.fn(() => query),
     eq: vi.fn(() => query),
     in: vi.fn(() => query),
-    order: vi.fn(() => Promise.resolve(result)),
+    order: vi.fn(() => query),
     maybeSingle: vi.fn(() => Promise.resolve(result)),
+    then: (resolve, reject) => Promise.resolve(result).then(resolve, reject),
   }
   return query
 }
@@ -137,6 +138,26 @@ describe('public travel service', () => {
         legacy: true,
       }),
     ])
+  })
+
+  it('maps empty package prices to null and displays Call for price', async () => {
+    const packageRow = {
+      id: 'unpriced-package',
+      name: 'Unpriced journey',
+      slug: 'unpriced-journey',
+      destination_id: 'destination-uuid',
+      price: '',
+      status: 'published',
+      is_featured: false,
+      destination: { id: 'destination-uuid', name: 'Goa', slug: 'goa', is_published: true },
+    }
+    const packageQuery = createQuery({ data: [packageRow], error: null })
+    const imageQuery = createQuery({ data: [], error: null })
+    supabaseMock.from.mockImplementation((table) => table === 'packages' ? packageQuery : imageQuery)
+
+    const [item] = await getPublishedPackages()
+    expect(item.price).toBeNull()
+    expect(item.startingPrice).toBe('Call for price')
   })
 
   it('uses eligible fixed-batch prices for public starting prices and hides expired batches', async () => {

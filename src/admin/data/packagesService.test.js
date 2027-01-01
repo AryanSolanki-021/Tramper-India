@@ -25,16 +25,26 @@ describe('packages service', () => {
 
   it('fetches all package statuses with their destination and newest-first ordering', async () => {
     const records = [{ id: 'package-id', status: 'archived', destination: { name: 'Ladakh' } }]
-    const order = vi.fn().mockResolvedValue({ data: records, error: null })
-    const select = vi.fn(() => ({ order }))
+    const packageQuery = {
+      select: vi.fn(() => packageQuery),
+      order: vi.fn(() => packageQuery),
+      then: (resolve, reject) => Promise.resolve({ data: records, error: null }).then(resolve, reject),
+    }
+    const select = packageQuery.select
+    const order = packageQuery.order
     const imageOrder = vi.fn().mockResolvedValue({ data: [], error: null })
     const imageIn = vi.fn(() => ({ order: imageOrder }))
     const imageSelect = vi.fn(() => ({ in: imageIn }))
     supabaseMock.from.mockImplementation((table) => table === 'packages'
-      ? { select }
+      ? packageQuery
       : { select: imageSelect })
 
-    await expect(fetchPackages()).resolves.toEqual([{ ...records[0], batches: [] }])
+    await expect(fetchPackages()).resolves.toEqual([{
+      ...records[0],
+      batches: [],
+      destinations: [],
+      destination_ids: [],
+    }])
     expect(supabaseMock.from).toHaveBeenCalledWith('packages')
     expect(supabaseMock.from).toHaveBeenCalledWith('package_images')
     expect(select.mock.calls[0][0]).toContain('destination:destinations!packages_destination_id_fkey(')
@@ -53,7 +63,8 @@ describe('packages service', () => {
     const daySelect = vi.fn(() => ({ eq: dayEq }))
     const imageOrder = vi.fn().mockResolvedValue({ data: [], error: null })
     const imageEq = vi.fn(() => ({ order: imageOrder }))
-    const imageSelect = vi.fn(() => ({ eq: imageEq }))
+    const imageIn = vi.fn(() => ({ order: imageOrder }))
+    const imageSelect = vi.fn(() => ({ eq: imageEq, in: imageIn }))
     supabaseMock.from.mockImplementation((table) => {
       if (table === 'packages') return { select: packageSelect }
       if (table === 'itinerary_days') return { select: daySelect }
@@ -61,7 +72,7 @@ describe('packages service', () => {
     })
 
     await expect(fetchPackageWithItinerary(packageRow.id)).resolves.toEqual({
-      package: packageRow,
+      package: { ...packageRow, destinations: [], destination_ids: [] },
       itinerary: days,
       batches: [],
       images: [],
@@ -86,10 +97,14 @@ describe('packages service', () => {
       status: 'draft',
       inclusions: ['Stay'],
       is_featured: true,
+      price: '',
     }, [
       { title: 'Arrival', description: 'Arrive in Srinagar.' },
       { title: 'Gulmarg', description: 'Travel to Gulmarg.' },
-    ])).resolves.toEqual(saved)
+    ])).resolves.toEqual({
+      ...saved,
+      package: { ...saved.package, destination_ids: ['destination-uuid'] },
+    })
 
     expect(supabaseMock.rpc).toHaveBeenCalledWith('save_admin_package_with_departures', expect.objectContaining({
       p_package_id: null,
@@ -97,6 +112,7 @@ describe('packages service', () => {
       p_slug: 'kashmir-slowly',
       p_status: 'draft',
       p_is_featured: true,
+      p_price: null,
       p_departure_type: 'flexible',
       p_batches: [],
       p_expected_updated_at: null,
@@ -147,7 +163,10 @@ describe('packages service', () => {
       departure_type: 'fixed',
       price: 25000,
       batches: [batch],
-    }, [{ title: 'Day one', description: 'Travel' }], '2026-12-17T00:00:00.000Z')).resolves.toEqual(saved)
+    }, [{ title: 'Day one', description: 'Travel' }], '2026-12-17T00:00:00.000Z')).resolves.toEqual({
+      ...saved,
+      package: { ...saved.package, destination_ids: ['destination-uuid'] },
+    })
 
     expect(supabaseMock.rpc).toHaveBeenCalledWith('save_admin_package_with_departures', expect.objectContaining({
       p_expected_updated_at: '2026-12-17T00:00:00.000Z',
