@@ -879,15 +879,19 @@ function DestinationCard({ item, explore = false }) {
 
   return (
     <Link
-      className={image ? 'destination-card' : 'destination-card destination-card-empty'}
+      className="destination-list-card"
       to={`/destinations/${item.slug || destinationNameToSlug(item.name)}`}
     >
-      {image && <img src={optimizeCloudinaryUrl(image, 800)} alt={item.name} width="800" height="600" loading="lazy" decoding="async" />}
-      <div>
-        {region && <span>{region}</span>}
+      <div className={image ? 'destination-list-card-media' : 'destination-list-card-media is-empty'}>
+        {image
+          ? <img src={optimizeCloudinaryUrl(image, 800)} alt={item.name} width="800" height="600" loading="lazy" decoding="async" />
+          : <Compass size={30} aria-hidden="true" />}
+      </div>
+      <div className="destination-list-card-body">
+        {region && <span className="destination-list-card-region">{region}</span>}
         <h3>{item.name}</h3>
         {tagline && <p>{tagline}</p>}
-        {explore && <small>Explore destination <ArrowRight size={14} /></small>}
+        {explore && <span className="destination-list-card-cta">Explore destination <ArrowRight size={14} aria-hidden="true" /></span>}
       </div>
     </Link>
   )
