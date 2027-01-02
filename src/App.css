@@ -1966,30 +1966,165 @@ body { overflow-x: clip; }
   grid-template-columns: minmax(0, 1fr);
   gap: 14px;
 }
-.package-plan-aside .package-detail-lists article,
-.package-plan-aside .package-notes-card {
-  max-width: none;
+.package-list-card {
+  min-width: 0;
   border: 1px solid var(--line);
-  border-radius: 12px;
-  padding: 18px 20px;
+  border-radius: 14px;
+  padding: 16px 18px 18px;
   background: var(--surface);
   box-shadow: var(--shadow-card);
 }
-.package-plan-aside .package-notes-card h2 {
-  margin: 6px 0 8px;
-  font-size: 20px;
-  line-height: 1.2;
+.package-list-card-header {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 10px;
 }
-.package-plan-aside .package-notes-card ul {
-  font-size: 12.5px;
-  line-height: 1.55;
+.package-list-card-header .eyebrow {
+  margin: 0;
+  letter-spacing: 0.14em;
 }
-.package-plan-aside .package-inclusion-list,
-.package-plan-aside .package-exclusion-list {
-  gap: 7px;
-  margin-top: 10px;
+.package-list-card.is-included .package-list-card-header .eyebrow {
+  color: var(--inclusion-icon);
+}
+.package-list-card.is-excluded .package-list-card-header .eyebrow {
+  color: var(--danger-text);
+}
+.package-list-header-icon {
+  display: inline-grid;
+  width: 24px;
+  height: 24px;
+  flex: 0 0 24px;
+  place-items: center;
+  border-radius: 50%;
+}
+.package-list-card.is-included .package-list-header-icon {
+  background: rgba(74, 139, 82, 0.14);
+  color: var(--inclusion-icon);
+}
+.package-list-card.is-excluded .package-list-header-icon {
+  background: rgba(180, 35, 24, 0.1);
+  color: var(--danger-text);
+}
+.package-list-card .package-inclusion-list,
+.package-list-card .package-exclusion-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--muted);
   font-size: 12.5px;
   line-height: 1.5;
+}
+.package-list-card .package-inclusion-list li,
+.package-list-card .package-exclusion-list li {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+}
+.package-list-icon {
+  display: inline-grid;
+  width: 19px;
+  height: 19px;
+  flex: 0 0 19px;
+  place-items: center;
+  margin-top: 1px;
+  border-radius: 50%;
+}
+.package-list-card.is-included .package-list-icon {
+  background: rgba(74, 139, 82, 0.12);
+  color: var(--inclusion-icon);
+}
+.package-list-card.is-excluded .package-list-icon {
+  background: rgba(180, 35, 24, 0.09);
+  color: var(--danger-text);
+}
+[data-theme="dark"] .package-list-card.is-included .package-list-header-icon,
+[data-theme="dark"] .package-list-card.is-included .package-list-icon {
+  background: rgba(110, 231, 154, 0.14);
+}
+[data-theme="dark"] .package-list-card.is-excluded .package-list-header-icon,
+[data-theme="dark"] .package-list-card.is-excluded .package-list-icon {
+  background: rgba(248, 113, 113, 0.14);
+}
+
+/* Full-width Before You Travel section */
+.package-travel-notes-section {
+  background: var(--bg-elevated);
+  padding-block: clamp(18px, 2.8vw, 30px) clamp(28px, 3.8vw, 44px);
+}
+.package-travel-notes-card {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--orange);
+  border-radius: 14px;
+  padding: clamp(20px, 2.6vw, 28px) clamp(20px, 3vw, 32px);
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+}
+.package-travel-notes-header {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  margin-bottom: 16px;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 14px;
+}
+.package-travel-notes-badge {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid rgba(242, 101, 34, 0.35);
+  border-radius: 999px;
+  padding: 4px 10px;
+  background: var(--pdf-btn-bg);
+  color: var(--pdf-btn-text);
+  font-family: var(--heading);
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.package-travel-notes-header h2 {
+  margin: 0;
+  color: var(--ink);
+  font-family: var(--heading);
+  font-size: clamp(22px, 2.4vw, 28px);
+  line-height: 1.15;
+  letter-spacing: -0.025em;
+}
+.package-travel-notes-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 32px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.package-travel-notes-grid li {
+  position: relative;
+  padding-left: 16px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.6;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.package-travel-notes-grid li::before {
+  position: absolute;
+  top: 0.62em;
+  left: 0;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--orange);
+  content: '';
+}
+.package-travel-notes-grid li strong {
+  color: var(--ink);
+  font-weight: 700;
 }
 
 @media (max-width: 960px) {
@@ -2006,6 +2141,12 @@ body { overflow-x: clip; }
   }
   .package-plan-aside .package-detail-lists {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 768px) {
+  .package-travel-notes-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
   }
 }
 @media (max-width: 680px) {

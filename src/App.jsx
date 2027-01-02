@@ -1642,6 +1642,16 @@ function safeHotelMapUrl(value) {
   }
 }
 
+function renderTravelNote(note) {
+  const match = String(note).match(/^([^:\r\n]{2,60}):\s+(.+)$/s)
+  if (!match || /^https?$/i.test(match[1].trim())) return note
+  return (
+    <>
+      <strong>{match[1].trim()}:</strong> {match[2]}
+    </>
+  )
+}
+
 function PackageDetailsPage() {
   const { slug } = useParams()
   const setMobilePackage = useContext(PackageActionContext)
@@ -1761,26 +1771,38 @@ function PackageDetailsPage() {
   const hasItinerary = item.itinerary.length > 0
   const hasInclusionsOrExclusions = item.inclusions.length > 0 || item.exclusions.length > 0
   const hasTravelNotes = travelNotes.length > 0
-  const hasPlanAside = hasInclusionsOrExclusions || hasTravelNotes
+  const hasPlanAside = hasInclusionsOrExclusions
   const showPriceBasis = !callForPrice && startingPrice !== 'Dates to be announced' && item.priceBasis
   const inclusionsMarkup = hasInclusionsOrExclusions ? (
     <div className="package-detail-lists">
       {item.inclusions.length > 0 && (
-        <article>
-          <span className="eyebrow">WHAT&apos;S INCLUDED</span>
+        <article className="package-list-card is-included">
+          <div className="package-list-card-header">
+            <span className="package-list-header-icon" aria-hidden="true"><Check size={14} strokeWidth={2.5} /></span>
+            <span className="eyebrow">WHAT&apos;S INCLUDED</span>
+          </div>
           <ul className="package-inclusion-list">
             {item.inclusions.map((entry, index) => (
-              <li key={`${entry}-${index}`}><Check size={17} aria-hidden="true" /><span>{entry}</span></li>
+              <li key={`${entry}-${index}`}>
+                <span className="package-list-icon" aria-hidden="true"><Check size={12} strokeWidth={2.6} /></span>
+                <span>{entry}</span>
+              </li>
             ))}
           </ul>
         </article>
       )}
       {item.exclusions.length > 0 && (
-        <article>
-          <span className="eyebrow">NOT INCLUDED</span>
+        <article className="package-list-card is-excluded">
+          <div className="package-list-card-header">
+            <span className="package-list-header-icon" aria-hidden="true"><Minus size={14} strokeWidth={2.5} /></span>
+            <span className="eyebrow">NOT INCLUDED</span>
+          </div>
           <ul className="package-exclusion-list">
             {item.exclusions.map((entry, index) => (
-              <li key={`${entry}-${index}`}><Minus size={17} aria-hidden="true" /><span>{entry}</span></li>
+              <li key={`${entry}-${index}`}>
+                <span className="package-list-icon" aria-hidden="true"><Minus size={12} strokeWidth={2.6} /></span>
+                <span>{entry}</span>
+              </li>
             ))}
           </ul>
         </article>
@@ -1788,10 +1810,14 @@ function PackageDetailsPage() {
     </div>
   ) : null
   const travelNotesMarkup = hasTravelNotes ? (
-    <article className="package-notes-card">
-      <span className="eyebrow">IMPORTANT TRAVEL INFORMATION</span>
-      <h2>Before you travel</h2>
-      <ul>{travelNotes.map((note, index) => <li key={`${note}-${index}`}>{note}</li>)}</ul>
+    <article className="package-travel-notes-card">
+      <div className="package-travel-notes-header">
+        <span className="package-travel-notes-badge">Important travel information</span>
+        <h2>Before you travel</h2>
+      </div>
+      <ul className="package-travel-notes-grid">
+        {travelNotes.map((note, index) => <li key={`${note}-${index}`}>{renderTravelNote(note)}</li>)}
+      </ul>
     </article>
   ) : null
   const itineraryList = (
@@ -1991,9 +2017,8 @@ function PackageDetailsPage() {
                 {itineraryList}
               </div>
               {hasPlanAside && (
-                <aside className="package-plan-aside" id={hasInclusionsOrExclusions ? 'included' : undefined} aria-label="Inclusions, exclusions and travel information">
+                <aside className="package-plan-aside" id="included" aria-label="What's included and not included">
                   {inclusionsMarkup}
-                  {travelNotesMarkup}
                 </aside>
               )}
             </div>
@@ -2053,8 +2078,8 @@ function PackageDetailsPage() {
             <div className="container">{inclusionsMarkup}</div>
           </section>
         )}
-        {!hasItinerary && hasTravelNotes && (
-          <section className="section package-notes-section">
+        {hasTravelNotes && (
+          <section className="section package-travel-notes-section">
             <div className="container">{travelNotesMarkup}</div>
           </section>
         )}
