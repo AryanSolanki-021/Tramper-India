@@ -1755,7 +1755,41 @@ function PackageDetailsPage() {
   const startingPrice = item.startingPrice
   const callForPrice = startingPrice === 'Call for price'
   const hasItinerary = item.itinerary.length > 0
+  const hasInclusionsOrExclusions = item.inclusions.length > 0 || item.exclusions.length > 0
+  const hasTravelNotes = travelNotes.length > 0
+  const hasPlanAside = hasInclusionsOrExclusions || hasTravelNotes
   const showPriceBasis = !callForPrice && startingPrice !== 'Dates to be announced' && item.priceBasis
+  const inclusionsMarkup = hasInclusionsOrExclusions ? (
+    <div className="package-detail-lists">
+      {item.inclusions.length > 0 && (
+        <article>
+          <span className="eyebrow">WHAT&apos;S INCLUDED</span>
+          <ul className="package-inclusion-list">
+            {item.inclusions.map((entry, index) => (
+              <li key={`${entry}-${index}`}><Check size={17} aria-hidden="true" /><span>{entry}</span></li>
+            ))}
+          </ul>
+        </article>
+      )}
+      {item.exclusions.length > 0 && (
+        <article>
+          <span className="eyebrow">NOT INCLUDED</span>
+          <ul className="package-exclusion-list">
+            {item.exclusions.map((entry, index) => (
+              <li key={`${entry}-${index}`}><Minus size={17} aria-hidden="true" /><span>{entry}</span></li>
+            ))}
+          </ul>
+        </article>
+      )}
+    </div>
+  ) : null
+  const travelNotesMarkup = hasTravelNotes ? (
+    <article className="package-notes-card">
+      <span className="eyebrow">IMPORTANT TRAVEL INFORMATION</span>
+      <h2>Before you travel</h2>
+      <ul>{travelNotes.map((note, index) => <li key={`${note}-${index}`}>{note}</li>)}</ul>
+    </article>
+  ) : null
   const itineraryList = (
     <div className="package-itinerary">
       {item.itinerary.map((day, index) => {
@@ -1947,9 +1981,17 @@ function PackageDetailsPage() {
         )}
         {hasItinerary && (
           <section className="section package-itinerary-section" id="plan">
-            <div className="container">
-              <SectionHeading eyebrow="THE JOURNEY" title={<>Day <em>Plan</em></>} />
-              {itineraryList}
+            <div className={`container package-plan-layout${hasPlanAside ? '' : ' is-single'}`}>
+              <div className="package-plan-main">
+                <SectionHeading eyebrow="THE JOURNEY" title={<>Day <em>Plan</em></>} />
+                {itineraryList}
+              </div>
+              {hasPlanAside && (
+                <aside className="package-plan-aside" id={hasInclusionsOrExclusions ? 'included' : undefined} aria-label="Inclusions, exclusions and travel information">
+                  {inclusionsMarkup}
+                  {travelNotesMarkup}
+                </aside>
+              )}
             </div>
           </section>
         )}
@@ -2002,15 +2044,16 @@ function PackageDetailsPage() {
             </div>
           </section>
         )}
-        {(item.inclusions.length > 0 || item.exclusions.length > 0) && <section className="section package-inclusions-section" id="included"><div className="container package-detail-lists">
-          {item.inclusions.length > 0 && <article><span className="eyebrow">WHAT'S INCLUDED</span><ul className="package-inclusion-list">{item.inclusions.map((entry, index) => <li key={`${entry}-${index}`}><Check size={17} aria-hidden="true" /><span>{entry}</span></li>)}</ul></article>}
-          {item.exclusions.length > 0 && <article><span className="eyebrow">NOT INCLUDED</span><ul className="package-exclusion-list">{item.exclusions.map((entry, index) => <li key={`${entry}-${index}`}><Minus size={17} aria-hidden="true" /><span>{entry}</span></li>)}</ul></article>}
-        </div></section>}
-        {travelNotes.length > 0 && <section className="section package-notes-section"><div className="container package-notes-card">
-          <span className="eyebrow">IMPORTANT TRAVEL INFORMATION</span>
-          <h2>Before you travel</h2>
-          <ul>{travelNotes.map((note, index) => <li key={`${note}-${index}`}>{note}</li>)}</ul>
-        </div></section>}
+        {!hasItinerary && hasInclusionsOrExclusions && (
+          <section className="section package-inclusions-section" id="included">
+            <div className="container">{inclusionsMarkup}</div>
+          </section>
+        )}
+        {!hasItinerary && hasTravelNotes && (
+          <section className="section package-notes-section">
+            <div className="container">{travelNotesMarkup}</div>
+          </section>
+        )}
         {currentSimilarTrips && <section className="section similar-trips-section">
           <div className="container">
             <SectionHeading eyebrow="KEEP EXPLORING" title={<>Similar <em>Trips</em></>} />

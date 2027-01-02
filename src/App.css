@@ -1821,6 +1821,98 @@ body { overflow-x: clip; }
 .package-detail-page #plan,
 .package-detail-page #hotels,
 .package-detail-page #included { scroll-margin-top: 156px; }
+
+/* Two-column Day Plan layout (desktop) */
+.package-plan-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(280px, 0.85fr);
+  align-items: start;
+  gap: clamp(20px, 2.6vw, 32px);
+}
+.package-plan-layout.is-single {
+  grid-template-columns: minmax(0, 1fr);
+}
+.package-plan-main {
+  min-width: 0;
+}
+.package-plan-layout:not(.is-single) .package-plan-main .section-heading {
+  max-width: none;
+  margin: 0 0 18px;
+  text-align: left;
+}
+.package-plan-layout:not(.is-single) .package-itinerary {
+  max-width: none;
+  margin-inline: 0;
+}
+.package-plan-layout:not(.is-single) .package-itinerary-body.has-photo {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.package-plan-layout:not(.is-single) .package-itinerary-photo {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  max-height: 220px;
+  object-fit: cover;
+}
+.package-plan-aside {
+  position: sticky;
+  top: 142px;
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  align-self: start;
+}
+.package-plan-aside .package-detail-lists {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+.package-plan-aside .package-detail-lists article,
+.package-plan-aside .package-notes-card {
+  max-width: none;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 18px 20px;
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+}
+.package-plan-aside .package-notes-card h2 {
+  margin: 6px 0 8px;
+  font-size: 20px;
+  line-height: 1.2;
+}
+.package-plan-aside .package-notes-card ul {
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+.package-plan-aside .package-inclusion-list,
+.package-plan-aside .package-exclusion-list {
+  gap: 7px;
+  margin-top: 10px;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+@media (max-width: 960px) {
+  .package-plan-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 24px;
+  }
+  .package-plan-layout:not(.is-single) .package-plan-main .section-heading {
+    margin: 0 auto 18px;
+    text-align: center;
+  }
+  .package-plan-aside {
+    position: static;
+  }
+  .package-plan-aside .package-detail-lists {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 680px) {
+  .package-plan-aside .package-detail-lists {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 .package-reviews-badge { width: fit-content; margin-top: 14px; }
 .similar-trips-section { padding-block: 34px 52px; background: var(--bg-muted); }
 .mobile-action-bar { display: none; }
